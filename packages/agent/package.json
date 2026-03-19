@@ -1,0 +1,15 @@
+{
+  "name": "@mpp-demo/agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "bun run src/index.ts",
+    "demo:swap": "bun run src/index.ts swap",
+    "demo:bridge": "bun run src/index.ts bridge",
+    "demo:signal": "bun run src/index.ts signal"
+  },
+  "dependencies": {
+    "mppx": "^0.4.2",
+    "viem": "^2.47.4"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@mpp-demo/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --env-file ../../.env --watch src/index.ts",
+    "build": "cd ../dashboard && bun install && bun run build",
+    "start": "bun run --env-file ../../.env src/index.ts"
+  },
+  "dependencies": {
+    "hono": "^4.12.8",
+    "mppx": "^0.4.2",
+    "viem": "^2.47.4"
+  }
+}

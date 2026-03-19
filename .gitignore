@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+bun.lock
+!packages/dashboard/dist/
+!packages/dashboard/dist/**

@@ -1,0 +1,12 @@
+{
+  "name": "mpp-agent-demo",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "cd packages/dashboard && bun run build",
+    "setup": "./scripts/setup.sh",
+    "demo": "./scripts/demo.sh"
+  }
+}
