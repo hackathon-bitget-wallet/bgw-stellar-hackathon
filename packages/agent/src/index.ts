@@ -1,29 +1,51 @@
 /**
- * MPP Agent Demo — 使用真正的 mppx SDK
- * 
- * Agent 使用 mppx/client 自动处理 402 支付流程:
- * 1. fetch() 遇到 402 → mppx 自动读取 challenge
- * 2. 用 Tempo 钱包签名支付
- * 3. 带 credential 重新请求 → 获取结果
+ * MPP Agent — Stellar + EVM dual-wallet model (AD-1)
+ *
+ * Wallet 1: Stellar — MPP 402 payments (USDC on Stellar testnet)
+ * Wallet 2: EVM — BGW execution (swap/bridge signing)
+ * These two identities MUST NOT be mixed.
+ *
+ * Uses ClientPaymentAdapter abstraction (AD-2):
+ * - Tempo→Stellar: swap adapter implementation
+ * - x402 fallback: swap adapter + thin assembly layer
  */
 
 import { privateKeyToAccount } from 'viem/accounts'
-import { Mppx, tempo } from 'mppx/client'
+import { Mppx } from '@stellar/mpp/charge/client'
+import { Receipt } from 'mppx'
+import { createStellarClientAdapter } from './adapters/stellar-client'
+import type { ClientPaymentAdapter } from '@mpp-demo/shared/types/payment'
 import { GuardRailsEngine } from './guard-rails'
 
 const SERVER = process.env.SERVER_URL || 'http://localhost:3001'
 
-// Agent 的 Tempo 钱包 — 用于支付 MPP 费用
-const AGENT_PRIVATE_KEY = process.env.AGENT_PRIVATE_KEY as `0x${string}`
-if (!AGENT_PRIVATE_KEY) throw new Error('AGENT_PRIVATE_KEY not set. Create a .env file from .env.example.')
-const account = privateKeyToAccount(AGENT_PRIVATE_KEY)
+// --- Wallet 1: Stellar payer (MPP 402 payments) ---
+const STELLAR_AGENT_SECRET = process.env.STELLAR_AGENT_SECRET
+if (!STELLAR_AGENT_SECRET) {
+  throw new Error('STELLAR_AGENT_SECRET not set. See .env.example for required Stellar config.')
+}
 
-// 初始化 mppx — polyfill global fetch
-const mppx = Mppx.create({
-  methods: [tempo({ account, deposit: '0.5', maxDeposit: '2' })],
+const paymentAdapter: ClientPaymentAdapter = createStellarClientAdapter({
+  secret: STELLAR_AGENT_SECRET,
+  rpcUrl: process.env.SOROBAN_RPC_URL,
 })
 
-console.log(`🔑 Agent wallet: ${account.address}`)
+const mppx = Mppx.create({
+  methods: paymentAdapter.createMppxMethods(),
+})
+
+console.log(`🔑 Stellar payer: ${paymentAdapter.getPayerIdentity()}`)
+
+// --- Wallet 2: EVM executor (BGW operations) ---
+const EVM_EXECUTOR_PRIVATE_KEY = process.env.EVM_EXECUTOR_PRIVATE_KEY as `0x${string}` | undefined
+let evmAddress: string | undefined
+if (EVM_EXECUTOR_PRIVATE_KEY) {
+  const evmExecutor = privateKeyToAccount(EVM_EXECUTOR_PRIVATE_KEY)
+  evmAddress = evmExecutor.address
+  console.log(`🔑 EVM executor: ${evmAddress}`)
+} else {
+  console.log(`⚠️  EVM_EXECUTOR_PRIVATE_KEY not set — BGW execution disabled`)
+}
 
 const guardRails = new GuardRailsEngine({
   dailyLimit: 50,
@@ -54,25 +76,22 @@ function logResult(data: any) {
 }
 
 // =============================================
-// Demo 1: Paid Swap (真实 MPP 402 → 付款 → 执行)
+// Demo 1: Paid Swap (Real MPP 402 → Stellar pay → BGW execute)
 // =============================================
 async function demoSwap() {
-  logSection('Demo 1: Paid Swap (Real MPP 402 Flow)')
-  
-  // Step 1: Free price check
+  logSection('Demo 1: Paid Swap (Stellar MPP 402 Flow)')
+
   logStep('🆓', 'Step 1 — Free price query (no payment needed)')
   const priceRes = await fetch(`${SERVER}/api/free/token-price?chain=bnb`)
   const price = await priceRes.json()
   logStep('📊', `Price: ${price.symbol} = $${price.price}`)
 
-  // Step 2: Guard Rails
   logStep('🛡️', 'Step 2 — Guard Rails check: $0.03')
   const check = guardRails.check(0.03, `${SERVER}/api/paid/swap`)
   if (!check.allowed) { logStep('❌', `Blocked: ${check.reason}`); return }
   logStep('✅', 'APPROVED')
 
-  // Step 3: Call paid endpoint — mppx auto-handles 402
-  logStep('💰', 'Step 3 — Calling paid swap (mppx auto-handles 402 → payment → retry)')
+  logStep('💰', 'Step 3 — Calling paid swap (mppx auto-handles 402 → Stellar payment → retry)')
   const swapRes = await mppx.fetch(`${SERVER}/api/paid/swap`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -84,10 +103,10 @@ async function demoSwap() {
       toToken: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
       toSymbol: 'USDC',
       amount: '10',
-      address: account.address,
+      address: evmAddress,
     }),
   })
-  
+
   const swapData = await swapRes.json()
   logStep('✅', `Swap result (status ${swapRes.status}):`)
   logResult(swapData)
@@ -97,10 +116,10 @@ async function demoSwap() {
 }
 
 // =============================================
-// Demo 2: Limit Order Session
+// Demo 2: Limit Order (charge per request)
 // =============================================
 async function demoLimitOrder() {
-  logSection('Demo 2: Limit Order (MPP Session)')
+  logSection('Demo 2: Limit Order (Stellar charge per request)')
 
   logStep('🛡️', 'Guard Rails check: ~$0.03 (3 checks × $0.01)')
   const check = guardRails.check(0.03, `${SERVER}/api/paid/limit-order`)
@@ -108,7 +127,7 @@ async function demoLimitOrder() {
   logStep('✅', 'APPROVED')
 
   logStep('📋', 'Target: ETH ≤ $2,800 → auto-buy')
-  
+
   for (let i = 1; i <= 3; i++) {
     const start = performance.now()
     const res = await mppx.fetch(`${SERVER}/api/paid/limit-order`, {
@@ -132,7 +151,7 @@ async function demoLimitOrder() {
 // Demo 3: Cross-chain Bridge
 // =============================================
 async function demoBridge() {
-  logSection('Demo 3: Gasless Cross-chain Bridge (MPP $0.08)')
+  logSection('Demo 3: Gasless Cross-chain Bridge (Stellar MPP $0.08)')
 
   logStep('🛡️', 'Guard Rails check: $0.08')
   const check = guardRails.check(0.08, `${SERVER}/api/paid/bridge`)
@@ -145,7 +164,7 @@ async function demoBridge() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       fromChain: 'base', toChain: 'bnb', amount: '10',
-      address: account.address,
+      address: evmAddress,
     }),
   })
   const data = await res.json()
@@ -162,14 +181,12 @@ async function demoBridge() {
 async function demoAnalytics() {
   logSection('Demo 4: Security Scan + Trade Signal')
 
-  // Security scan
   logStep('🛡️', 'Security Scan ($0.01)...')
   const scanRes = await mppx.fetch(`${SERVER}/api/paid/security-scan?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`)
   const scan = await scanRes.json()
   logStep('📊', `Risk Score: ${scan.riskScore}/100 — ${scan.riskLevel}`)
   guardRails.recordSpending(0.01, '/api/paid/security-scan')
 
-  // Trade signal
   logStep('📈', 'Trade Signal ($0.02)...')
   const sigRes = await mppx.fetch(`${SERVER}/api/paid/trade-signal?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`)
   const sig = await sigRes.json()
@@ -183,14 +200,81 @@ async function demoAnalytics() {
 // Main
 // =============================================
 async function main() {
-  console.log('\n🤖 MPP Agent Demo — Real mppx SDK + BGW + Tempo\n')
-  console.log(`  Server: ${SERVER}`)
-  console.log(`  Wallet: ${account.address}`)
-  console.log(`  Guard Rails: $${guardRails.getConfig().dailyLimit}/day limit`)
-  
+  console.log('\n🤖 MPP Agent — Stellar + BGW Dual Wallet\n')
+  console.log(`  Server:         ${SERVER}`)
+  console.log(`  Stellar payer:  ${paymentAdapter.getPayerIdentity()}`)
+  console.log(`  EVM executor:   ${evmAddress || 'not set'}`)
+  console.log(`  Guard Rails:    $${guardRails.getConfig().dailyLimit}/day limit`)
+
   const scenario = process.argv[2] || 'all'
 
+  // Support --once flag for verify.sh (A-3b)
+  const isOnce = process.argv.includes('--once')
+  const jsonOutIdx = process.argv.indexOf('--json-out')
+  const jsonOutPath = jsonOutIdx >= 0 ? process.argv[jsonOutIdx + 1] : undefined
+
   try {
+    if (isOnce) {
+      // Single paid flow for verification
+      logSection('Agent:once — Single Paid Flow (verify.sh L4)')
+      const actionIdx = process.argv.indexOf('--action')
+      const action = actionIdx >= 0 ? process.argv[actionIdx + 1] : 'security-scan'
+
+      logStep('🛡️', `Guard Rails check for ${action}`)
+      const amount = action === 'swap' ? 0.03 : action === 'bridge' ? 0.08 : 0.01
+      const check = guardRails.check(amount, `${SERVER}/api/paid/${action}`)
+      if (!check.allowed) {
+        logStep('❌', `Blocked: ${check.reason}`)
+        process.exit(1)
+      }
+
+      logStep('💰', `Calling /api/paid/${action}...`)
+      const url = action === 'security-scan' || action === 'trade-signal'
+        ? `${SERVER}/api/paid/${action}?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`
+        : `${SERVER}/api/paid/${action}`
+
+      const method = action === 'security-scan' || action === 'trade-signal' ? 'GET' : 'POST'
+      const fetchOpts: RequestInit = { method }
+      if (method === 'POST') {
+        fetchOpts.headers = { 'Content-Type': 'application/json' }
+        fetchOpts.body = JSON.stringify({ chain: 'eth', amount: '10' })
+      }
+
+      const res = await mppx.fetch(url, fetchOpts)
+      const data = await res.json()
+      logStep('✅', `Result (status ${res.status}):`)
+      logResult(data)
+
+      if (jsonOutPath) {
+        let settlementTxHash = data.mpp?.settlementTxHash || 'pending-verification'
+        const receiptHeader = res.headers.get('Payment-Receipt')
+        if (receiptHeader) {
+          try {
+            const receipt = Receipt.deserialize(receiptHeader)
+            if (receipt.reference) settlementTxHash = receipt.reference
+          } catch {}
+        }
+
+        const output = {
+          settlementTxHash,
+          rail: 'stellar',
+          explorerUrl: settlementTxHash !== 'pending-verification'
+            ? `https://stellar.expert/explorer/testnet/tx/${settlementTxHash}`
+            : `https://stellar.expert/explorer/testnet`,
+          executionAddress: evmAddress || '0x0000000000000000000000000000000000000000',
+          payerIdentity: paymentAdapter.getPayerIdentity(),
+          amount,
+          currency: 'XLM',
+          action,
+        }
+        const { writeFileSync } = await import('fs')
+        writeFileSync(jsonOutPath, JSON.stringify(output, null, 2))
+        logStep('📄', `JSON output written to ${jsonOutPath}`)
+      }
+
+      process.exit(0)
+    }
+
     switch (scenario) {
       case 'swap': await demoSwap(); break
       case 'limit-order': await demoLimitOrder(); break
@@ -204,6 +288,7 @@ async function main() {
         break
       default:
         console.log('Usage: bun run src/index.ts [swap|limit-order|bridge|analytics|all]')
+        console.log('       bun run src/index.ts --once --action security-scan --json-out result.json')
         return
     }
   } catch (e: any) {

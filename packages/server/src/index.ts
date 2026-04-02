@@ -22,14 +22,16 @@ app.route('/', dashboard)
 app.route('/', demoApi)
 app.route('/', walletApi)
 
-// 健康检查
 app.get('/health', (c) => c.json({
   status: 'ok',
   timestamp: Date.now(),
-  version: '0.2.0',
+  version: '0.3.0-stellar',
+  rail: 'stellar',
+  network: process.env.STELLAR_NETWORK || 'testnet',
+  recipient: process.env.STELLAR_RECIPIENT?.slice(0, 8) + '...',
   endpoints: {
     free: ['/api/free/token-price', '/api/free/token-info', '/api/free/search'],
-    paid: ['/api/paid/swap', '/api/paid/bridge', '/api/paid/limit-order', '/api/paid/security-scan', '/api/paid/trade-signal'],
+    paid: ['/api/paid/swap', '/api/paid/bridge', '/api/paid/limit-order', '/api/paid/security-scan', '/api/paid/trade-signal', '/api/paid/alpha-scanner'],
     dashboard: ['/api/dashboard/spending', '/api/dashboard/revenue', '/api/dashboard/guard-rails', '/api/dashboard/approvals'],
   }
 }))
@@ -118,7 +120,7 @@ const server = Bun.serve({
 })
 
 console.log(`
-  🚀 MPP Agent Server v0.2.0
+  🚀 MPP Agent Server v0.3.0-stellar
   ─────────────────────────────────────
   🌐 Server:     http://${host}:${port}
   🆓 Free API:   http://localhost:${port}/api/free/token-price?chain=eth

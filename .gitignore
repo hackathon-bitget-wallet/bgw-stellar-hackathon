@@ -4,6 +4,7 @@ dist/
 *.log
 .DS_Store
 bun.lock
+*.tsbuildinfo
 verification-evidence/
 audit-log.ndjson
 !packages/dashboard/dist/

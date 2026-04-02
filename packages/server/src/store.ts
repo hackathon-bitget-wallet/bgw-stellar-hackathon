@@ -1,4 +1,5 @@
-// 内存数据存储 — Dashboard 状态管理
+import { appendFileSync } from 'fs'
+import { resolve } from 'path'
 
 export interface GuardRailsConfig {
   dailyLimit: number
@@ -11,7 +12,7 @@ export interface GuardRailsConfig {
 
 export interface Transaction {
   id: string
-  type: 'mpp-charge' | 'mpp-session' | 'cross-chain' | 'approval-pending'
+  type: 'mpp-charge' | 'cross-chain' | 'approval-pending'
   service: string
   amount: number
   method: string
@@ -20,6 +21,12 @@ export interface Transaction {
   voucherCount?: number
   txHash?: string
   timestamp: number
+  rail?: string
+  settlementTxHash?: string
+  payerIdentity?: string
+  executionAddress?: string
+  explorerUrl?: string
+  currency?: string
 }
 
 export interface RevenueEntry {
@@ -85,7 +92,26 @@ class Store {
     }
     this.transactions.push(transaction)
     this.broadcast({ type: 'new-transaction', transaction })
+    this.appendAuditLog(transaction)
     return transaction
+  }
+
+  private appendAuditLog(transaction: Transaction) {
+    try {
+      const logPath = resolve(process.cwd(), '../../audit-log.ndjson')
+      const line = JSON.stringify({
+        ...transaction,
+        _logged: new Date().toISOString(),
+      }) + '\n'
+      appendFileSync(logPath, line)
+    } catch {}
+  }
+
+  updateTransactionVerification(txId: string, status: 'confirmed' | 'failed') {
+    const tx = this.transactions.find(t => t.id === txId)
+    if (tx) {
+      (tx as any).verificationStatus = status
+    }
   }
 
   // --- Revenue ---

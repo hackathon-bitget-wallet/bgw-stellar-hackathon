@@ -10,6 +10,7 @@ import type { ClientPaymentAdapter } from '@mpp-demo/shared/types/payment'
 
 interface StellarClientConfig {
   secret: string
+  rpcUrl?: string
 }
 
 export function createStellarClientAdapter(config: StellarClientConfig): ClientPaymentAdapter {
@@ -22,6 +23,7 @@ export function createStellarClientAdapter(config: StellarClientConfig): ClientP
       return [
         stellar.charge({
           keypair,
+          ...(config.rpcUrl ? { rpcUrl: config.rpcUrl } : {}),
         }),
       ]
     },
