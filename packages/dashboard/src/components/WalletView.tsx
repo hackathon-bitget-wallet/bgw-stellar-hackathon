@@ -1,5 +1,27 @@
 import { useState, useEffect } from 'react'
 
+interface StellarBalance {
+  chain: string
+  symbol: string
+  balance: string
+  contract: string
+  decimals: number
+}
+
+interface WalletIdentity {
+  type: string
+  address: string
+  network?: string
+  role: string
+  balances?: StellarBalance[]
+}
+
+interface Identities {
+  stellarPayer: WalletIdentity | null
+  evmExecutor: WalletIdentity | null
+  rail: string
+}
+
 interface TokenBalance {
   chain: string
   symbol: string
@@ -23,7 +45,7 @@ interface Portfolio {
 }
 
 const CHAIN_INFO: Record<string, { name: string; color: string; icon: string }> = {
-  tempo: { name: 'Tempo (Testnet)', color: 'text-purple-400', icon: '⏱' },
+  stellar: { name: 'Stellar (Testnet)', color: 'text-blue-400', icon: '🌟' },
   eth: { name: 'Ethereum', color: 'text-blue-400', icon: '⟠' },
   bnb: { name: 'BNB Chain', color: 'text-yellow-400', icon: '⬡' },
   base: { name: 'Base', color: 'text-blue-300', icon: '🔵' },
@@ -31,10 +53,18 @@ const CHAIN_INFO: Record<string, { name: string; color: string; icon: string }> 
 
 export function WalletView() {
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null)
+  const [identities, setIdentities] = useState<Identities | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [walletAddress, setWalletAddress] = useState('')
   const [inputAddress, setInputAddress] = useState('')
+
+  useEffect(() => {
+    fetch('/api/dashboard/identities')
+      .then(r => r.json())
+      .then(setIdentities)
+      .catch(() => {})
+  }, [])
 
   const fetchPortfolio = async (addr?: string) => {
     setLoading(true)
@@ -114,6 +144,53 @@ export function WalletView() {
           </button>
         ))}
       </div>
+
+      {/* Dual Wallet Identity (AD-1) */}
+      {identities && (
+        <div className="mb-4 bg-gray-950 rounded-lg p-3 space-y-2">
+          <div className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider">Dual Wallet Model</div>
+          {identities.stellarPayer && (
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm">🌟</span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs text-blue-400 font-medium">Stellar Payer</div>
+                  <div className="text-[10px] text-gray-500 font-mono truncate" title={identities.stellarPayer.address}>
+                    {identities.stellarPayer.address.slice(0, 12)}...{identities.stellarPayer.address.slice(-6)}
+                  </div>
+                </div>
+                <span className="text-[9px] text-gray-600 bg-gray-800 px-1.5 py-0.5 rounded">
+                  {identities.stellarPayer.network}
+                </span>
+              </div>
+              {identities.stellarPayer.balances && identities.stellarPayer.balances.length > 0 && (
+                <div className="mt-1.5 ml-7 space-y-1">
+                  {identities.stellarPayer.balances.map((b, i) => (
+                    <div key={i} className="flex items-center justify-between text-[10px]">
+                      <span className="text-gray-400">{b.symbol}</span>
+                      <span className="text-white font-mono">
+                        {Number(b.balance).toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {identities.evmExecutor && (
+            <div className="flex items-center gap-2">
+              <span className="text-sm">⟠</span>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs text-purple-400 font-medium">EVM Executor</div>
+                <div className="text-[10px] text-gray-500">{identities.evmExecutor.role}</div>
+              </div>
+              <span className="text-[9px] text-gray-600 bg-gray-800 px-1.5 py-0.5 rounded">
+                BGW
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="text-xs text-red-400 mb-3">Error: {error}</div>

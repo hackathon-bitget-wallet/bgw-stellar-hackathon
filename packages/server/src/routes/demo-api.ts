@@ -1,23 +1,22 @@
 // @demo-only — This path MUST NOT be used for formal verification (AD-4).
 // Formal acceptance only uses the Autonomous Path: agent CLI → paid endpoint → Stellar settlement.
 import { Hono } from 'hono'
-import { privateKeyToAccount } from 'viem/accounts'
-import { Mppx, tempo } from 'mppx/client'
+import { Mppx, stellar } from '@stellar/mpp/charge/client'
+import { Keypair } from '@stellar/stellar-sdk'
 import { store } from '../store'
 import { bgw } from '../bgw-client'
 
 const demoApi = new Hono()
 
-// Server-side mppx client — 用于 real mode 下产生真实 Tempo 链上交易
+// Server-side mppx client — used in "real" mode to make actual Stellar payments
 let mppxClient: ReturnType<typeof Mppx.create> | null = null
 function getMppxClient() {
   if (mppxClient) return mppxClient
-  const pk = process.env.AGENT_PRIVATE_KEY as `0x${string}` | undefined
-  if (!pk) return null
-  const account = privateKeyToAccount(pk)
+  const secret = process.env.STELLAR_AGENT_SECRET
+  if (!secret) return null
+  const keypair = Keypair.fromSecret(secret)
   mppxClient = Mppx.create({
-    methods: [tempo({ account, deposit: '0.01', maxDeposit: '0.01' })],
-    polyfill: false, // 不要污染 server 的 globalThis.fetch
+    methods: [stellar.charge({ keypair })],
   })
   return mppxClient
 }
@@ -106,11 +105,11 @@ async function runSwapDemo(c: any, params: any) {
   const steps: any[] = []
   steps.push({ step: 1, action: 'query_price', status: 'done', detail: `Checked ${fromSym} price (free)` })
 
-  // Real mode: 通过 mppx client 调用 /api/paid/swap，产生真实 Tempo 链上交易
+  // Real mode: call /api/paid/swap via mppx client with real Stellar on-chain payment
   if (mode === 'real') {
     const client = getMppxClient()
     if (!client) {
-      return c.json({ error: 'AGENT_PRIVATE_KEY not set. Cannot make real Tempo payments.' }, 400)
+      return c.json({ error: 'STELLAR_AGENT_SECRET not set. Cannot make real Stellar payments.' }, 400)
     }
 
     steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/swap → 402 Payment Required' })
@@ -127,7 +126,7 @@ async function runSwapDemo(c: any, params: any) {
       })
 
       const data = await res.json() as any
-      steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.03, tempoTx: true })
+      steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.03, rail: 'stellar' })
       steps.push({ step: 3, action: 'swap_result', status: 'done', result: {
         route: 'best-price', gasless: true,
         quote: data.quote, orderId: data.orderId,
@@ -135,7 +134,7 @@ async function runSwapDemo(c: any, params: any) {
         mpp: data.mpp,
       }})
 
-      return c.json({ scenario: 'swap', mode: 'real', totalCost: 0.03, orderId: data.orderId, tempoTx: true, steps })
+      return c.json({ scenario: 'swap', mode: 'real', totalCost: 0.03, orderId: data.orderId, rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 2, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'swap', mode: 'real', error: e.message, steps }, 500)
@@ -143,7 +142,7 @@ async function runSwapDemo(c: any, params: any) {
   }
 
   // Simulate mode: 模拟记录 + 真实 BGW 报价
-  store.addTransaction({ type: 'mpp-charge', service: `Swap ${amount} ${fromSym}→${toSym}`, amount: 0.03, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: `Swap ${amount} ${fromSym}→${toSym}`, amount: 0.03, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/swap', 0.03)
   store.broadcast({ type: 'transaction', data: { service: `Swap ${fromSym}→${toSym}`, amount: 0.03 } })
   steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.03 })
@@ -171,7 +170,7 @@ async function runBridgeDemo(c: any, params: any) {
 
   if (mode === 'real') {
     const client = getMppxClient()
-    if (!client) return c.json({ error: 'AGENT_PRIVATE_KEY not set.' }, 400)
+    if (!client) return c.json({ error: 'STELLAR_AGENT_SECRET not set.' }, 400)
 
     steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/bridge → 402 Payment Required' })
     try {
@@ -184,9 +183,9 @@ async function runBridgeDemo(c: any, params: any) {
         }),
       })
       const data = await res.json() as any
-      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.08, tempoTx: true })
+      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.08, rail: 'stellar' })
       steps.push({ step: 4, action: 'bridge_execute', status: 'done', result: { from: 'Base USDC', to: 'BNB USDT', gasless: true, estimatedTime: '~2min', data, mpp: data.mpp } })
-      return c.json({ scenario: 'bridge', mode: 'real', totalCost: 0.08, tempoTx: true, steps })
+      return c.json({ scenario: 'bridge', mode: 'real', totalCost: 0.08, rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 3, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'bridge', mode: 'real', error: e.message, steps }, 500)
@@ -196,7 +195,7 @@ async function runBridgeDemo(c: any, params: any) {
   // Simulate mode
   steps.push({ step: 2, action: 'request_bridge', status: '402', detail: 'Server returns 402 — payment required: $0.08' })
   steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.08 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Cross-chain Bridge (demo)', amount: 0.08, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Cross-chain Bridge (demo)', amount: 0.08, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/bridge', 0.08)
   store.broadcast({ type: 'transaction', data: { service: 'Bridge Demo', amount: 0.08 } })
 
@@ -224,7 +223,7 @@ async function runLimitOrderDemo(c: any, params: any) {
 
   if (mode === 'real') {
     const client = getMppxClient()
-    if (!client) return c.json({ error: 'AGENT_PRIVATE_KEY not set.' }, 400)
+    if (!client) return c.json({ error: 'STELLAR_AGENT_SECRET not set.' }, 400)
 
     steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/limit-order → 402 Payment Required' })
     try {
@@ -234,9 +233,9 @@ async function runLimitOrderDemo(c: any, params: any) {
         body: JSON.stringify({ chain: 'eth', targetPrice: 4000, direction: 'above' }),
       })
       const data = await res.json() as any
-      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01, type: 'session', tempoTx: true })
+      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01, type: 'session', rail: 'stellar' })
       steps.push({ step: 4, action: 'monitoring', status: data.status, detail: `Price: $${data.currentPrice} | target: $${data.targetPrice} | ${data.triggered ? 'TRIGGERED' : 'watching'}`, result: data })
-      return c.json({ scenario: 'limit-order', mode: 'real', totalCost: 0.01, type: 'session', tempoTx: true, steps })
+      return c.json({ scenario: 'limit-order', mode: 'real', totalCost: 0.01, type: 'session', rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 3, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'limit-order', mode: 'real', error: e.message, steps }, 500)
@@ -246,7 +245,7 @@ async function runLimitOrderDemo(c: any, params: any) {
   // Simulate mode
   steps.push({ step: 2, action: 'open_session', status: '402', detail: 'Server returns 402 — session payment: $0.01/check' })
   steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01, type: 'session' })
-  store.addTransaction({ type: 'mpp-session', service: 'Limit Order Monitor (demo)', amount: 0.01, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Limit Order Monitor (demo)', amount: 0.01, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/limit-order', 0.01)
   steps.push({ step: 4, action: 'monitoring', status: 'active', detail: 'Monitoring ETH price... current: $3,850 | target: $4,000 | status: watching' })
 
@@ -262,15 +261,15 @@ async function runSecurityScanDemo(c: any, params: any) {
 
   if (mode === 'real') {
     const client = getMppxClient()
-    if (!client) return c.json({ error: 'AGENT_PRIVATE_KEY not set.' }, 400)
+    if (!client) return c.json({ error: 'STELLAR_AGENT_SECRET not set.' }, 400)
 
     steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/security-scan → 402 Payment Required' })
     try {
       const res = await client.fetch(`${SELF_URL()}/api/paid/security-scan?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`)
       const data = await res.json() as any
-      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01, tempoTx: true })
+      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01, rail: 'stellar' })
       steps.push({ step: 4, action: 'scan_result', status: 'done', result: { riskScore: data.riskScore, riskLevel: data.riskLevel, token: 'USDT', verdict: 'Proceed with swap', audit: data.audit, mpp: data.mpp } })
-      return c.json({ scenario: 'security-scan', mode: 'real', totalCost: 0.01, tempoTx: true, steps })
+      return c.json({ scenario: 'security-scan', mode: 'real', totalCost: 0.01, rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 3, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'security-scan', mode: 'real', error: e.message, steps }, 500)
@@ -280,7 +279,7 @@ async function runSecurityScanDemo(c: any, params: any) {
   // Simulate mode
   steps.push({ step: 2, action: 'request_scan', status: '402', detail: 'Security scan required — $0.01' })
   steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.01 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Security Scan (demo)', amount: 0.01, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Security Scan (demo)', amount: 0.01, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/security-scan', 0.01)
 
   try {
@@ -301,15 +300,15 @@ async function runTradeSignalDemo(c: any, params: any) {
 
   if (mode === 'real') {
     const client = getMppxClient()
-    if (!client) return c.json({ error: 'AGENT_PRIVATE_KEY not set.' }, 400)
+    if (!client) return c.json({ error: 'STELLAR_AGENT_SECRET not set.' }, 400)
 
     steps.push({ step: 1, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/trade-signal → 402 Payment Required' })
     try {
       const res = await client.fetch(`${SELF_URL()}/api/paid/trade-signal?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`)
       const data = await res.json() as any
-      steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.02, tempoTx: true })
+      steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.02, rail: 'stellar' })
       steps.push({ step: 3, action: 'signal_result', status: 'done', result: { signal: data.signal, price: data.price, volume: data.volumeAnalysis, mpp: data.mpp } })
-      return c.json({ scenario: 'trade-signal', mode: 'real', totalCost: 0.02, tempoTx: true, steps })
+      return c.json({ scenario: 'trade-signal', mode: 'real', totalCost: 0.02, rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 2, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'trade-signal', mode: 'real', error: e.message, steps }, 500)
@@ -319,7 +318,7 @@ async function runTradeSignalDemo(c: any, params: any) {
   // Simulate mode
   steps.push({ step: 1, action: 'request_signal', status: '402', detail: 'Trade signal analysis — $0.02' })
   steps.push({ step: 2, action: 'mpp_payment', status: 'paid', amount: 0.02 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Trade Signal (demo)', amount: 0.02, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Trade Signal (demo)', amount: 0.02, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/trade-signal', 0.02)
 
   try {
@@ -347,15 +346,15 @@ async function runAlphaScannerDemo(c: any, params: any) {
 
   if (mode === 'real') {
     const client = getMppxClient()
-    if (!client) return c.json({ error: 'AGENT_PRIVATE_KEY not set.' }, 400)
+    if (!client) return c.json({ error: 'STELLAR_AGENT_SECRET not set.' }, 400)
 
     steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Calling /api/paid/alpha-scanner → 402 Payment Required' })
     try {
       const res = await client.fetch(`${SELF_URL()}/api/paid/alpha-scanner?type=${listType}&limit=${limit}`)
       const data = await res.json() as any
-      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.05, tempoTx: true })
+      steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.05, rail: 'stellar' })
       steps.push({ step: 4, action: 'scan_complete', status: 'done', result: data })
-      return c.json({ scenario: 'alpha-scanner', mode: 'real', totalCost: 0.05, tempoTx: true, steps })
+      return c.json({ scenario: 'alpha-scanner', mode: 'real', totalCost: 0.05, rail: 'stellar', steps })
     } catch (e: any) {
       steps.push({ step: 3, action: 'mpp_payment', status: 'failed', error: e.message })
       return c.json({ scenario: 'alpha-scanner', mode: 'real', error: e.message, steps }, 500)
@@ -365,7 +364,7 @@ async function runAlphaScannerDemo(c: any, params: any) {
   // Simulate mode
   steps.push({ step: 2, action: 'mpp_payment', status: '402', detail: 'Alpha Scanner — $0.05' })
   steps.push({ step: 3, action: 'mpp_payment', status: 'paid', amount: 0.05 })
-  store.addTransaction({ type: 'mpp-charge', service: `Alpha Scanner: ${listType}`, amount: 0.05, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: `Alpha Scanner: ${listType}`, amount: 0.05, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/alpha-scanner', 0.05)
 
   try {
@@ -431,21 +430,21 @@ async function runFullFlowDemo(c: any) {
   const isReal = !!client
 
   if (isReal) {
-    // Real mode: 每个步骤都走真实 mppx 402 → Tempo 链上支付
+    // Real mode: each step goes through real mppx 402 → Stellar on-chain payment
     const base = SELF_URL()
 
     // 1. Security Scan ($0.01)
-    allSteps.push({ phase: 'Security Scan', step: 1, action: 'scan', detail: '402 → Tempo payment → scanning...', cost: 0.01 })
+    allSteps.push({ phase: 'Security Scan', step: 1, action: 'scan', detail: '402 → Stellar payment → scanning...', cost: 0.01 })
     try { await client.fetch(`${base}/api/paid/security-scan?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`) } catch {}
     totalCost += 0.01
 
     // 2. Trade Signal ($0.02)
-    allSteps.push({ phase: 'Trade Signal', step: 2, action: 'analyze', detail: '402 → Tempo payment → analyzing...', cost: 0.02 })
+    allSteps.push({ phase: 'Trade Signal', step: 2, action: 'analyze', detail: '402 → Stellar payment → analyzing...', cost: 0.02 })
     try { await client.fetch(`${base}/api/paid/trade-signal?chain=eth&contract=0xdac17f958d2ee523a2206206994597c13d831ec7`) } catch {}
     totalCost += 0.02
 
     // 3. Swap ($0.03)
-    allSteps.push({ phase: 'Swap Execution', step: 3, action: 'swap', detail: '402 → Tempo payment → swap quote...', cost: 0.03 })
+    allSteps.push({ phase: 'Swap Execution', step: 3, action: 'swap', detail: '402 → Stellar payment → swap quote...', cost: 0.03 })
     try {
       await client.fetch(`${base}/api/paid/swap`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -455,7 +454,7 @@ async function runFullFlowDemo(c: any) {
     totalCost += 0.03
 
     // 4. Limit Order ($0.01)
-    allSteps.push({ phase: 'Limit Order', step: 4, action: 'monitor', detail: '402 → Tempo payment → monitoring...', cost: 0.01 })
+    allSteps.push({ phase: 'Limit Order', step: 4, action: 'monitor', detail: '402 → Stellar payment → monitoring...', cost: 0.01 })
     try {
       await client.fetch(`${base}/api/paid/limit-order`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -465,27 +464,27 @@ async function runFullFlowDemo(c: any) {
     totalCost += 0.01
 
     store.broadcast({ type: 'demo-complete', data: { scenario: 'full-flow', totalCost } })
-    return c.json({ scenario: 'full-flow', mode: 'real', tempoTx: true, totalCost, steps: allSteps })
+    return c.json({ scenario: 'full-flow', mode: 'real', rail: 'stellar', totalCost, steps: allSteps })
   }
 
   // Simulate mode
   allSteps.push({ phase: 'Security Scan', step: 1, action: 'scan', detail: 'Scanning token contract...', cost: 0.01 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Security Scan (full demo)', amount: 0.01, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Security Scan (full demo)', amount: 0.01, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/security-scan', 0.01)
   totalCost += 0.01
 
   allSteps.push({ phase: 'Trade Signal', step: 2, action: 'analyze', detail: 'Analyzing on-chain data...', cost: 0.02 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Trade Signal (full demo)', amount: 0.02, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Trade Signal (full demo)', amount: 0.02, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/trade-signal', 0.02)
   totalCost += 0.02
 
   allSteps.push({ phase: 'Swap Execution', step: 3, action: 'swap', detail: 'Executing swap via BGW...', cost: 0.03 })
-  store.addTransaction({ type: 'mpp-charge', service: 'Swap (full demo)', amount: 0.03, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Swap (full demo)', amount: 0.03, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/swap', 0.03)
   totalCost += 0.03
 
   allSteps.push({ phase: 'Limit Order', step: 4, action: 'monitor', detail: 'Setting up monitoring session...', cost: 0.01 })
-  store.addTransaction({ type: 'mpp-session', service: 'Limit Order (full demo)', amount: 0.01, method: 'tempo', status: 'success' })
+  store.addTransaction({ type: 'mpp-charge', service: 'Limit Order (full demo)', amount: 0.01, method: 'stellar', status: 'success' })
   store.recordRevenue('/api/paid/limit-order', 0.01)
   totalCost += 0.01
 

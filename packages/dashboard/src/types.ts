@@ -1,6 +1,6 @@
 export interface Transaction {
   id: string
-  type: 'mpp-charge' | 'mpp-session' | 'cross-chain' | 'approval-pending'
+  type: 'mpp-charge' | 'cross-chain' | 'approval-pending'
   service: string
   amount: number
   method: string
@@ -9,6 +9,12 @@ export interface Transaction {
   voucherCount?: number
   txHash?: string
   timestamp: number
+  rail?: string
+  settlementTxHash?: string
+  payerIdentity?: string
+  executionAddress?: string
+  explorerUrl?: string
+  currency?: string
 }
 
 export interface SpendingState {

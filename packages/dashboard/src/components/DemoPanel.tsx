@@ -406,7 +406,7 @@ function SwapResult({ inputs, data }: { inputs: Record<string, string>; data: an
         <Stat label="Gas" value="Gasless ✓" highlight />
         <Stat label="MPP Fee" value="$0.03" />
         <Stat label="Slippage" value="~0.2%" />
-        <Stat label="Settlement" value="Tempo pathUSD" />
+        <Stat label="Settlement" value="Stellar USDC" />
       </div>
     </div>
   )
@@ -633,13 +633,13 @@ function buildFlowSteps(scenario: ScenarioConfig, inputs: Record<string, string>
     case 'swap': return [
       { label: 'Agent queries token price', status: 'done', detail: `Free API — no charge` },
       { label: 'Requests swap execution', status: 'paywall', detail: `Server returns HTTP 402 — payment required` },
-      { label: 'MPP payment via Tempo', status: 'done', detail: `Agent pays $0.03 in pathUSD`, cost: 0.03 },
+      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.03 in USDC`, cost: 0.03 },
       { label: `Swap ${amount} ${inputs.fromSymbol || 'USDT'} → ${inputs.toSymbol || 'USDC'}`, status: 'done', detail: `BGW aggregator finds best route, gasless execution` },
     ]
     case 'bridge': return [
       { label: 'Check source chain balance', status: 'done', detail: 'Free API' },
       { label: 'Request cross-chain bridge', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Tempo', status: 'done', detail: `Agent pays $0.08 in pathUSD`, cost: 0.08 },
+      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.08 in USDC`, cost: 0.08 },
       { label: `Bridge ${amount} USDC: ${(inputs.fromChain || 'base').toUpperCase()} → ${(inputs.toChain || 'bnb').toUpperCase()}`, status: 'done', detail: 'Gasless cross-chain transfer initiated' },
     ]
     case 'limit-order': return [
@@ -651,18 +651,18 @@ function buildFlowSteps(scenario: ScenarioConfig, inputs: Record<string, string>
     case 'security-scan': return [
       { label: 'Agent receives swap request', status: 'done', detail: 'Wants to verify contract safety first' },
       { label: 'Request security audit', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Tempo', status: 'done', detail: `Agent pays $0.01`, cost: 0.01 },
+      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.01`, cost: 0.01 },
       { label: 'Contract analysis complete', status: 'done', detail: 'Risk score, tax analysis, honeypot check' },
     ]
     case 'trade-signal': return [
       { label: 'Request trade signal analysis', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Tempo', status: 'done', detail: `Agent pays $0.02`, cost: 0.02 },
+      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.02`, cost: 0.02 },
       { label: 'On-chain volume analysis', status: 'done', detail: '24h buy/sell ratio computed from BGW data' },
     ]
     case 'alpha-scanner': return [
       { label: `Fetch BGW ${inputs.listType || 'Hotpicks'} rankings`, status: 'done', detail: 'Real-time trending tokens' },
       { label: 'Request Alpha Scanner', status: 'paywall', detail: 'Server returns HTTP 402 — $0.05' },
-      { label: 'MPP payment via Tempo', status: 'done', detail: `Agent pays $0.05`, cost: 0.05 },
+      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.05`, cost: 0.05 },
       { label: `Security audit × ${inputs.limit || '5'} tokens`, status: 'done', detail: 'Parallel contract risk checks' },
       { label: 'Volume analysis + signal generation', status: 'done', detail: 'Buy/sell ratio → composite signal per token' },
     ]

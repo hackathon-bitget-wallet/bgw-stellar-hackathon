@@ -26,7 +26,7 @@ export default function App() {
             <div>
               <h1 className="text-base font-semibold tracking-tight text-gray-100">MPP Agent Dashboard</h1>
               <p className="text-[11px] text-gray-500 tracking-wide">
-                Micro-Payment Protocol · BGW · Tempo
+                Micro-Payment Protocol · BGW · Stellar
               </p>
             </div>
           </div>
@@ -83,7 +83,7 @@ export default function App() {
           <footer className="text-center text-[11px] text-gray-700 pt-6 border-t border-gray-900/60">
             <span className="text-gray-600">MPP Agent Demo</span>
             <span className="mx-2 text-gray-800">·</span>
-            <span>Bitget Wallet × Tempo</span>
+            <span>Bitget Wallet × Stellar</span>
             <span className="mx-2 text-gray-800">·</span>
             <span>Hackathon 2026</span>
           </footer>

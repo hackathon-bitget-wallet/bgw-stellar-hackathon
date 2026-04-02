@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
-import { Zap, ArrowLeftRight, Cable, Loader2, ClipboardList } from 'lucide-react'
+import { Zap, ArrowLeftRight, Cable, Loader2, ClipboardList, ExternalLink } from 'lucide-react'
 import type { Transaction } from '../types'
 
 const typeIcons: Record<string, ReactNode> = {
   'mpp-charge': <Zap className="w-5 h-5" />,
-  'mpp-session': <ArrowLeftRight className="w-5 h-5" />,
   'cross-chain': <Cable className="w-5 h-5" />,
   'approval-pending': <Loader2 className="w-5 h-5 animate-spin" />,
 }
@@ -48,9 +47,22 @@ export function TransactionFeed({ transactions }: { transactions: Transaction[] 
                 <div className="text-sm font-medium text-gray-200 truncate">
                   {tx.service}
                 </div>
-                <div className="text-xs text-gray-500">
-                  {tx.type} · {tx.method}
+                <div className="text-xs text-gray-500 flex items-center gap-1">
+                  {tx.type} · {tx.rail || tx.method}
+                  {tx.currency && <span className="text-blue-400">({tx.currency})</span>}
+                  {tx.explorerUrl && (
+                    <a href={tx.explorerUrl} target="_blank" rel="noopener noreferrer"
+                       className="text-blue-400 hover:text-blue-300 inline-flex items-center"
+                       title="View on Stellar Expert">
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
+                {tx.payerIdentity && (
+                  <div className="text-xs text-gray-600 font-mono truncate" title={tx.payerIdentity}>
+                    payer: {tx.payerIdentity.slice(0, 8)}...
+                  </div>
+                )}
               </div>
               <div className="text-right shrink-0">
                 <div className={`text-sm font-mono font-semibold ${statusColors[tx.status]}`}>

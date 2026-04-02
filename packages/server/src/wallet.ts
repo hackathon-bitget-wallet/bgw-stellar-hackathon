@@ -7,25 +7,13 @@
  * - 发送交易（swap 执行）
  */
 
-import { createPublicClient, http, formatEther, formatUnits, parseUnits, defineChain, type Address } from 'viem'
+import { createPublicClient, http, formatEther, formatUnits, parseUnits, type Address } from 'viem'
 import { mainnet, bsc, base } from 'viem/chains'
 
-// Tempo Moderato testnet
-const tempoModerato = defineChain({
-  id: 42431,
-  name: 'Tempo Moderato',
-  nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.moderato.tempo.xyz'] } },
-  blockExplorers: { default: { name: 'Tempo Explorer', url: 'https://explore.tempo.xyz' } },
-  testnet: true,
-})
-
-// 公共 RPC 配置
 const RPCS = {
   eth: createPublicClient({ chain: mainnet, transport: http('https://ethereum-rpc.publicnode.com') }),
   bnb: createPublicClient({ chain: bsc, transport: http('https://bsc-rpc.publicnode.com') }),
   base: createPublicClient({ chain: base, transport: http('https://base-rpc.publicnode.com') }),
-  tempo: createPublicClient({ chain: tempoModerato, transport: http('https://rpc.moderato.tempo.xyz') }),
 } as Record<string, ReturnType<typeof createPublicClient>>
 
 // 主要 token 合约地址
@@ -44,12 +32,6 @@ const TOKENS: Record<string, Record<string, { contract: Address; decimals: numbe
   base: {
     USDC: { contract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6, symbol: 'USDC' },
     WETH: { contract: '0x4200000000000000000000000000000000000006', decimals: 18, symbol: 'WETH' },
-  },
-  tempo: {
-    pathUSD:  { contract: '0x20c0000000000000000000000000000000000000', decimals: 6, symbol: 'pathUSD' },
-    AlphaUSD: { contract: '0x20c0000000000000000000000000000000000001', decimals: 6, symbol: 'AlphaUSD' },
-    BetaUSD:  { contract: '0x20c0000000000000000000000000000000000002', decimals: 6, symbol: 'BetaUSD' },
-    ThetaUSD: { contract: '0x20c0000000000000000000000000000000000003', decimals: 6, symbol: 'ThetaUSD' },
   },
 }
 
@@ -89,7 +71,7 @@ export interface WalletPortfolio {
 /**
  * 查询一个地址在多链的完整余额
  */
-export async function getPortfolio(address: string, chains: string[] = ['tempo', 'eth', 'bnb', 'base']): Promise<WalletPortfolio> {
+export async function getPortfolio(address: string, chains: string[] = ['eth', 'bnb', 'base']): Promise<WalletPortfolio> {
   const portfolio: WalletPortfolio = {
     address,
     totalUsdValue: 0,
@@ -139,8 +121,7 @@ export async function getPortfolio(address: string, chains: string[] = ['tempo',
         })
       )
 
-      // Add native if > 0 (skip Tempo testnet — infinite balance)
-      if (Number(nativeBalance) > 0 && chain !== 'tempo') {
+      if (Number(nativeBalance) > 0) {
         tokens.unshift({
           chain,
           symbol: nativeSymbol,
@@ -202,6 +183,45 @@ export async function getTokenBalance(chain: string, address: string, tokenSymbo
     contract: token.contract,
     decimals: token.decimals,
   }
+}
+
+/**
+ * Query Stellar account balances via Horizon API.
+ * Returns XLM native balance and any trustline asset balances.
+ */
+export async function getStellarBalances(publicKey: string): Promise<TokenBalance[]> {
+  const horizonUrl = process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org'
+  const balances: TokenBalance[] = []
+
+  try {
+    const res = await fetch(`${horizonUrl}/accounts/${publicKey}`)
+    if (!res.ok) return balances
+    const data = await res.json()
+
+    for (const bal of data.balances || []) {
+      if (bal.asset_type === 'native') {
+        balances.push({
+          chain: 'stellar',
+          symbol: 'XLM',
+          balance: bal.balance,
+          balanceRaw: (Number(bal.balance) * 1e7).toFixed(0),
+          contract: 'native',
+          decimals: 7,
+        })
+      } else if (bal.asset_code) {
+        balances.push({
+          chain: 'stellar',
+          symbol: bal.asset_code,
+          balance: bal.balance,
+          balanceRaw: (Number(bal.balance) * 1e7).toFixed(0),
+          contract: bal.asset_issuer || 'unknown',
+          decimals: 7,
+        })
+      }
+    }
+  } catch {}
+
+  return balances
 }
 
 export { TOKENS }

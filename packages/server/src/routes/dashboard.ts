@@ -1,6 +1,7 @@
 // Dashboard REST API — 人类监管控制台
 import { Hono } from 'hono'
 import { store } from '../store'
+import { getStellarBalances } from '../wallet'
 
 const dashboard = new Hono()
 
@@ -22,6 +23,24 @@ dashboard.post('/api/dashboard/approvals/:id/resolve', async (c) => {
   const result = store.resolveApproval(id, action)
   store.broadcast({ type: 'approval-resolved', id, action })
   return c.json(result)
+})
+
+dashboard.get('/api/dashboard/identities', async (c) => {
+  const stellarAddress = process.env.STELLAR_RECIPIENT
+  let stellarBalances: Awaited<ReturnType<typeof getStellarBalances>> = []
+  if (stellarAddress) {
+    try { stellarBalances = await getStellarBalances(stellarAddress) } catch {}
+  }
+
+  return c.json({
+    stellarPayer: stellarAddress
+      ? { type: 'stellar', address: stellarAddress, network: process.env.STELLAR_NETWORK || 'testnet', role: 'MPP 402 payment recipient', balances: stellarBalances }
+      : null,
+    evmExecutor: process.env.EVM_EXECUTOR_PRIVATE_KEY
+      ? { type: 'evm', address: '(configured)', role: 'BGW on-chain execution' }
+      : null,
+    rail: 'stellar',
+  })
 })
 
 dashboard.post('/api/dashboard/emergency/freeze', (c) => {
