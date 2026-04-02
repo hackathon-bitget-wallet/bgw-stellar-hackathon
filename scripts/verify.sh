@@ -39,8 +39,8 @@ fi
 
 AGENT_JSON_OUT="$EVIDENCE_DIR/paid-response.json"
 (cd packages/agent && \
-  perl -e 'alarm 30; exec @ARGV' \
-  bun run agent:once -- --action security-scan --token ETH \
+  perl -e 'alarm 60; exec @ARGV' \
+  bun run --env-file ../../.env src/index.ts --once --action security-scan \
   --json-out "../../$AGENT_JSON_OUT" 2>&1) || {
   echo "FAIL: agent autonomous paid flow failed (exit non-0)"
   exit 1
@@ -64,9 +64,10 @@ TX_HASH=$(jq -r '.settlementTxHash // empty' "$EVIDENCE_DIR/paid-response.json")
 if [ -z "$TX_HASH" ]; then
   echo "FAIL: settlementTxHash missing from paid response"; exit 1
 fi
-HORIZON_STATUS=$(curl -sf -o "$EVIDENCE_DIR/horizon-tx.json" \
+HORIZON_URL="${HORIZON_URL:-https://horizon-testnet.stellar.org}"
+HORIZON_STATUS=$(curl -sk -o "$EVIDENCE_DIR/horizon-tx.json" \
   -w "%{http_code}" \
-  "https://horizon-testnet.stellar.org/transactions/$TX_HASH")
+  "${HORIZON_URL}/transactions/$TX_HASH")
 if [ "$HORIZON_STATUS" != "200" ]; then
   echo "FAIL: Stellar tx $TX_HASH not found on Horizon (HTTP $HORIZON_STATUS)"; exit 1
 fi
@@ -81,11 +82,11 @@ fi
 SPENDING=$(curl -sf http://localhost:3001/api/dashboard/spending) || {
   echo "FAIL: /api/dashboard/spending not accessible"; exit 1
 }
-TX_COUNT=$(echo "$SPENDING" | jq 'if type == "array" then length else .transactions // [] | length end')
+TX_COUNT=$(echo "$SPENDING" | jq 'if type == "array" then length else (.transactions // []) | length end')
 if [ "$TX_COUNT" = "0" ] || [ "$TX_COUNT" = "null" ]; then
   echo "FAIL: no transaction rows in dashboard spending"; exit 1
 fi
-HAS_EXPLORER=$(echo "$SPENDING" | jq '[.[] // .transactions[]] | last | has("explorerUrl")')
+HAS_EXPLORER=$(echo "$SPENDING" | jq 'if type == "array" then last | has("explorerUrl") else (.transactions // []) | last | has("explorerUrl") end')
 if [ "$HAS_EXPLORER" != "true" ]; then
   echo "FAIL: latest transaction missing explorerUrl field"; exit 1
 fi

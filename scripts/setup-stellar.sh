@@ -8,8 +8,10 @@ set -euo pipefail
 echo "=== Stellar Testnet Account Setup ==="
 echo ""
 
-# Generate keypairs using stellar-sdk via bun
-KEYS=$(bun -e '
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+KEYS=$(cd "$REPO_ROOT/packages/server" && bun -e '
 import { Keypair } from "@stellar/stellar-sdk";
 const server = Keypair.random();
 const agent = Keypair.random();

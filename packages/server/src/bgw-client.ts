@@ -42,6 +42,51 @@ async function bgwPost(path: string, body: Record<string, any>): Promise<any> {
   }
 }
 
+export interface BgwVerifyResult {
+  valid: boolean
+  errors: string[]
+}
+
+/**
+ * Structured verification for BGW API responses (V-3).
+ * Validates shape, required fields, and success status before business logic consumes the data.
+ */
+export function verifyBgwOutput(
+  response: any,
+  expectedFields: string[] = [],
+): BgwVerifyResult {
+  const errors: string[] = []
+
+  if (!response || typeof response !== 'object') {
+    return { valid: false, errors: ['BGW response is null or not an object'] }
+  }
+
+  if (response.error) {
+    errors.push(`BGW returned error: ${response.error}`)
+  }
+
+  if (response.raw) {
+    errors.push('BGW returned non-JSON response')
+  }
+
+  if (response.code !== undefined && response.code !== '00000' && response.code !== 0) {
+    errors.push(`BGW error code: ${response.code} — ${response.msg || 'unknown'}`)
+  }
+
+  for (const field of expectedFields) {
+    const parts = field.split('.')
+    let current = response
+    for (const part of parts) {
+      current = current?.[part]
+    }
+    if (current === undefined || current === null) {
+      errors.push(`Missing expected field: ${field}`)
+    }
+  }
+
+  return { valid: errors.length === 0, errors }
+}
+
 // === 便捷方法 ===
 
 export const bgw = {

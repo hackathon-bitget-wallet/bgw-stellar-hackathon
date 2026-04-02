@@ -66,4 +66,30 @@ export class GuardRailsEngine {
   }
 
   getConfig(): GuardRailsConfig { return { ...this.config } }
+
+  static validateStellarAddress(address: string): boolean {
+    return /^G[A-Z2-7]{55}$/.test(address)
+  }
+
+  static validateStellarSecret(secret: string): boolean {
+    return /^S[A-Z2-7]{55}$/.test(secret)
+  }
+
+  static validateEvmAddress(address: string): boolean {
+    return /^0x[a-fA-F0-9]{40}$/.test(address)
+  }
+
+  static validateConfig(env: Record<string, string | undefined>): string[] {
+    const errors: string[] = []
+    if (env.STELLAR_AGENT_SECRET && !GuardRailsEngine.validateStellarSecret(env.STELLAR_AGENT_SECRET)) {
+      errors.push('STELLAR_AGENT_SECRET is not a valid Stellar secret key (S[A-Z2-7]{55})')
+    }
+    if (env.STELLAR_RECIPIENT && !GuardRailsEngine.validateStellarAddress(env.STELLAR_RECIPIENT)) {
+      errors.push('STELLAR_RECIPIENT is not a valid Stellar public key (G[A-Z2-7]{55})')
+    }
+    if (env.EVM_EXECUTOR_PRIVATE_KEY && !env.EVM_EXECUTOR_PRIVATE_KEY.startsWith('0x')) {
+      errors.push('EVM_EXECUTOR_PRIVATE_KEY must start with 0x')
+    }
+    return errors
+  }
 }
