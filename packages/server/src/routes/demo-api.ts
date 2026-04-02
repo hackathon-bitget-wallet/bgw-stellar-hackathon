@@ -1,4 +1,5 @@
-// Demo API — 触发模拟场景，供 Dashboard 交互演示
+// @demo-only — This path MUST NOT be used for formal verification (AD-4).
+// Formal acceptance only uses the Autonomous Path: agent CLI → paid endpoint → Stellar settlement.
 import { Hono } from 'hono'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Mppx, tempo } from 'mppx/client'
@@ -378,7 +379,7 @@ async function runAlphaScannerDemo(c: any, params: any) {
     const enriched = await Promise.all(filtered.map(async (token: any) => {
       const [secResult, txResult] = await Promise.all([
         bgw.securityAudit(token.chain, token.contract).catch(() => null),
-        bgw.txStats(token.chain, token.contract, '24h').catch(() => null),
+        bgw.txStats(token.chain, token.contract).catch(() => null),
       ])
 
       const secData = secResult?.data?.[0] || secResult?.data || null

@@ -131,10 +131,9 @@ class Store {
   // --- Reset ---
   reset() {
     this.transactions = []
-    this.revenueByEndpoint = {}
+    this.revenueMap.clear()
     this.approvals = []
-    this.frozen = false
-    this.totalSpent = 0
+    this.guardRails.frozen = false
   }
 
   // --- WebSocket ---

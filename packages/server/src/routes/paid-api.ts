@@ -122,9 +122,9 @@ paidApi.post(
 
       // Step 3: MakeOrder — get unsigned transaction
       const orderResult = await bgw.swapMakeOrder({
+        ...swapParams,
         orderId,
         fromAddress: walletAddr,
-        ...swapParams,
         toAddress: walletAddr,
         slippage: slippage || '0.01',
       })
@@ -177,6 +177,7 @@ paidApi.post(
       }
 
       const signedTx = await client.signTransaction({
+        chain,
         to: txData.to as `0x${string}`,
         data: txData.data as `0x${string}`,
         value: BigInt(txData.value || '0'),
@@ -401,7 +402,7 @@ paidApi.get(
       const enriched = await Promise.all(filtered.map(async (token: any) => {
         const [secResult, txResult] = await Promise.all([
           bgw.securityAudit(token.chain, token.contract).catch(() => null),
-          bgw.txStats(token.chain, token.contract, '24h').catch(() => null),
+          bgw.txStats(token.chain, token.contract).catch(() => null),
         ])
 
         // 安全评分

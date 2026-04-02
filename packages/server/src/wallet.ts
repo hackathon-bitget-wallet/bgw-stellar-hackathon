@@ -21,12 +21,12 @@ const tempoModerato = defineChain({
 })
 
 // 公共 RPC 配置
-const RPCS: Record<string, ReturnType<typeof createPublicClient>> = {
+const RPCS = {
   eth: createPublicClient({ chain: mainnet, transport: http('https://ethereum-rpc.publicnode.com') }),
   bnb: createPublicClient({ chain: bsc, transport: http('https://bsc-rpc.publicnode.com') }),
   base: createPublicClient({ chain: base, transport: http('https://base-rpc.publicnode.com') }),
   tempo: createPublicClient({ chain: tempoModerato, transport: http('https://rpc.moderato.tempo.xyz') }),
-}
+} as Record<string, ReturnType<typeof createPublicClient>>
 
 // 主要 token 合约地址
 const TOKENS: Record<string, Record<string, { contract: Address; decimals: number; symbol: string }>> = {

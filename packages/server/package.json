@@ -4,12 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --env-file ../../.env --watch src/index.ts",
-    "build": "cd ../dashboard && bun install && bun run build",
+    "build": "bun build src/index.ts --outdir dist",
+    "typecheck": "tsc --noEmit",
     "start": "bun run --env-file ../../.env src/index.ts"
   },
   "dependencies": {
+    "@mpp-demo/shared": "workspace:*",
+    "@stellar/mpp": "^0.2.0",
+    "@stellar/stellar-sdk": "^14.6.1",
     "hono": "^4.12.8",
-    "mppx": "^0.4.2",
+    "mppx": "^0.4.11",
     "viem": "^2.47.4"
   }
 }
