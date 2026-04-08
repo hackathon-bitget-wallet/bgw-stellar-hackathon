@@ -82,7 +82,7 @@ walletApi.get('/api/wallet/info', (c) => {
       portfolio: true,
       realSwap: false, // TODO: enable with private key
       realBridge: false,
-      mppPayment: 'simulated', // Tempo testnet integration pending
+      x402Payment: 'simulated',
     }
   })
 })

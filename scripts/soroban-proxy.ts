@@ -20,7 +20,8 @@ const server = Bun.serve({
     const method = req.method
     const body = method === 'POST' ? await req.text() : undefined
 
-    const args = ['curl', '-sk', '-X', method, targetUrl, '-H', 'Content-Type: application/json']
+    const contentType = req.headers.get('content-type') || 'application/json'
+    const args = ['curl', '-sk', '-X', method, targetUrl, '-H', `Content-Type: ${contentType}`]
     if (body) args.push('-d', body)
 
     const proc = Bun.spawn(args, { stdout: 'pipe', stderr: 'pipe' })

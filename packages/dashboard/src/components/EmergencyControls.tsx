@@ -9,7 +9,7 @@ export function EmergencyControls({
   onUpdate: () => void
 }) {
   const handleFreeze = async () => {
-    if (!confirm('Freeze all agent spending? This will block all MPP payments.')) return
+    if (!confirm('Freeze all agent spending? This will block all x402 payments.')) return
     await emergencyFreeze()
     onUpdate()
   }

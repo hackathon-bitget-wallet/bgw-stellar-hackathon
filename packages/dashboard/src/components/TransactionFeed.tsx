@@ -3,7 +3,7 @@ import { Zap, ArrowLeftRight, Cable, Loader2, ClipboardList, ExternalLink } from
 import type { Transaction } from '../types'
 
 const typeIcons: Record<string, ReactNode> = {
-  'mpp-charge': <Zap className="w-5 h-5" />,
+  'x402-charge': <Zap className="w-5 h-5" />,
   'cross-chain': <Cable className="w-5 h-5" />,
   'approval-pending': <Loader2 className="w-5 h-5 animate-spin" />,
 }

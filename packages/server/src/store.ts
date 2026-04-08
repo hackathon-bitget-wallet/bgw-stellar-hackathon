@@ -12,7 +12,7 @@ export interface GuardRailsConfig {
 
 export interface Transaction {
   id: string
-  type: 'mpp-charge' | 'cross-chain' | 'approval-pending'
+  type: 'x402-charge' | 'cross-chain' | 'approval-pending'
   service: string
   amount: number
   method: string

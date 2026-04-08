@@ -1,5 +1,5 @@
 {
-  "name": "mpp-agent-demo",
+  "name": "bgw-x402-agent-demo",
   "private": true,
   "workspaces": [
     "packages/*"

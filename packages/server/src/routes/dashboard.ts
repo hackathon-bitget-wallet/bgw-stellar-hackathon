@@ -34,12 +34,12 @@ dashboard.get('/api/dashboard/identities', async (c) => {
 
   return c.json({
     stellarPayer: stellarAddress
-      ? { type: 'stellar', address: stellarAddress, network: process.env.STELLAR_NETWORK || 'testnet', role: 'MPP 402 payment recipient', balances: stellarBalances }
+      ? { type: 'stellar', address: stellarAddress, network: process.env.X402_NETWORK || 'stellar:testnet', role: 'x402 payment recipient', balances: stellarBalances }
       : null,
     evmExecutor: process.env.EVM_EXECUTOR_PRIVATE_KEY
       ? { type: 'evm', address: '(configured)', role: 'BGW on-chain execution' }
       : null,
-    rail: 'stellar',
+    rail: 'x402-stellar',
   })
 })
 

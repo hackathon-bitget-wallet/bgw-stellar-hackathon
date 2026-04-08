@@ -1,35 +1,41 @@
 /**
- * Stellar ClientPaymentAdapter (AD-2)
+ * Stellar ClientPaymentAdapter (AD-2) — x402 protocol
  *
- * Implements ClientPaymentAdapter using @stellar/mpp charge mode.
- * Business code never imports stellar-specific modules directly.
+ * Wraps @x402/fetch wrapFetchWithPayment for automatic 402→sign→settle→200 handling.
+ * Business code never imports @x402/* directly.
  */
-import { Keypair } from '@stellar/stellar-sdk'
-import { stellar } from '@stellar/mpp/charge/client'
-import type { ClientPaymentAdapter } from '@mpp-demo/shared/types/payment'
+import { wrapFetchWithPayment, x402Client } from '@x402/fetch'
+import { createEd25519Signer } from '@x402/stellar'
+import { ExactStellarScheme } from '@x402/stellar/exact/client'
+import type { ClientPaymentAdapter } from '@bgw-demo/shared/types/payment'
+import type { Network } from '@x402/core/types'
 
 interface StellarClientConfig {
   secret: string
+  network?: string
   rpcUrl?: string
 }
 
 export function createStellarClientAdapter(config: StellarClientConfig): ClientPaymentAdapter {
-  const keypair = Keypair.fromSecret(config.secret)
+  const network = (config.network || process.env.X402_NETWORK || 'stellar:testnet') as Network
+  const signer = createEd25519Signer(config.secret, network)
+  const rpcConfig = config.rpcUrl ? { url: config.rpcUrl } : undefined
+
+  const client = new x402Client().register(
+    'stellar:*',
+    new ExactStellarScheme(signer, rpcConfig),
+  )
+  const paidFetch = wrapFetchWithPayment(globalThis.fetch, client)
 
   return {
-    rail: 'stellar',
+    rail: 'x402-stellar',
 
-    createMppxMethods() {
-      return [
-        stellar.charge({
-          keypair,
-          ...(config.rpcUrl ? { rpcUrl: config.rpcUrl } : {}),
-        }),
-      ]
+    async fetch(url: string, opts?: RequestInit): Promise<Response> {
+      return paidFetch(url, opts)
     },
 
     getPayerIdentity(): string {
-      return keypair.publicKey()
+      return signer.address
     },
   }
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { ArrowLeftRight, Cable, BarChart3, ShieldCheck, TrendingUp, Flame, AlertTriangle, CircleDot, CheckCircle2, XCircle, Loader2, Eye, Lightbulb, Ban, Minus, TrendingDown } from 'lucide-react'
+import { ArrowLeftRight, Cable, BarChart3, ShieldCheck, TrendingUp, Flame, AlertTriangle, CircleDot, CheckCircle2, XCircle, Loader2, Eye, Lightbulb, Ban, Minus, TrendingDown, ExternalLink, Link2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 // ============ Types ============
@@ -188,7 +188,7 @@ export function DemoPanel({ onDemoRun }: { onDemoRun?: () => void }) {
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-gray-100">Interactive Demo</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">Configure parameters · watch MPP payment flow · see business results</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">Configure parameters · watch x402 payment flow · see business results</p>
         </div>
         <div className="flex items-center gap-2 bg-gray-900 rounded-lg p-1 border border-gray-800">
           <button
@@ -246,7 +246,7 @@ export function DemoPanel({ onDemoRun }: { onDemoRun?: () => void }) {
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-bold text-white">{scenario.icon} {scenario.name}</h3>
               <span className="text-xs font-mono text-emerald-400">
-                ${scenario.cost.toFixed(2)}{scenario.costUnit || ''} via MPP
+                ${scenario.cost.toFixed(2)}{scenario.costUnit || ''} via x402
               </span>
             </div>
             <p className="text-xs text-gray-500 mb-4">{scenario.description}</p>
@@ -324,8 +324,9 @@ export function DemoPanel({ onDemoRun }: { onDemoRun?: () => void }) {
 
             {/* Business Result */}
             {result && (
-              <div ref={resultRef}>
+              <div ref={resultRef} className="space-y-4">
                 <ResultCard scenario={scenario.id} inputs={inputs} data={result} />
+                <SettlementEvidence data={result} />
               </div>
             )}
 
@@ -404,7 +405,7 @@ function SwapResult({ inputs, data }: { inputs: Record<string, string>; data: an
         <Stat label="Chain" value={inputs.fromChain?.toUpperCase() || 'BNB'} />
         <Stat label="Route" value="Best Price (BGW)" />
         <Stat label="Gas" value="Gasless ✓" highlight />
-        <Stat label="MPP Fee" value="$0.03" />
+        <Stat label="x402 Fee" value="$0.03" />
         <Stat label="Slippage" value="~0.2%" />
         <Stat label="Settlement" value="Stellar USDC" />
       </div>
@@ -450,7 +451,7 @@ function BridgeResult({ inputs, data }: { inputs: Record<string, string>; data: 
       <div className="grid grid-cols-2 gap-3 text-xs">
         <Stat label="Source Gas" value="$0 (Gasless)" highlight />
         <Stat label="Bridge Fee" value="~0.1%" />
-        <Stat label="MPP Fee" value="$0.08" />
+        <Stat label="x402 Fee" value="$0.08" />
         <Stat label="ETA" value="~2 minutes" />
       </div>
     </div>
@@ -500,7 +501,7 @@ function LimitOrderResult({ inputs, data }: { inputs: Record<string, string>; da
         <Stat label="Order Size" value={`${amount} ${token}`} />
         <Stat label="When Triggered" value="Auto-swap via BGW" />
         <Stat label="Check Cost" value="$0.01 per check" />
-        <Stat label="Payment" value="Session-based MPP" />
+        <Stat label="Payment" value="Session-based x402" />
       </div>
     </div>
   )
@@ -560,7 +561,7 @@ function SecurityResult({ inputs, data }: { inputs: Record<string, string>; data
         }
       </div>
 
-      <div className="text-xs text-gray-600">MPP charged: $0.01 | Data source: BGW Security API</div>
+      <div className="text-xs text-gray-600">x402 charged: $0.01 | Data source: BGW Security API</div>
     </div>
   )
 }
@@ -594,7 +595,7 @@ function TradeSignalResult({ inputs, data }: { inputs: Record<string, string>; d
         <Stat label="Token" value={`${token} (${chain.toUpperCase()})`} />
         <Stat label="Analysis" value="24h On-chain Volume" />
         <Stat label="Recommendation" value={signal === 'bullish' ? 'Consider buying' : signal === 'bearish' ? 'Consider selling' : 'Hold / Wait'} />
-        <Stat label="MPP Cost" value="$0.02" />
+        <Stat label="x402 Cost" value="$0.02" />
       </div>
 
       <div className="p-3 bg-gray-950 rounded-lg text-xs text-gray-500">
@@ -617,6 +618,48 @@ function GenericResult({ data }: { data: any }) {
   )
 }
 
+function SettlementEvidence({ data }: { data: any }) {
+  const settlement = data?.settlement
+  if (!settlement?.txHash) return null
+
+  const shortHash = settlement.txHash.length > 16
+    ? `${settlement.txHash.slice(0, 8)}...${settlement.txHash.slice(-8)}`
+    : settlement.txHash
+
+  return (
+    <div className="rounded-xl bg-gray-900/80 border border-emerald-500/30 p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <Link2 className="w-4 h-4 text-emerald-400" />
+        <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider">On-chain Settlement</h4>
+        <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold">VERIFIED</span>
+      </div>
+      <div className="grid grid-cols-1 gap-2">
+        <div className="p-2 bg-gray-950 rounded-lg">
+          <div className="text-[10px] text-gray-600">Settlement Tx Hash</div>
+          <div className="text-xs font-mono text-emerald-300 break-all">{shortHash}</div>
+        </div>
+        {settlement.payer && (
+          <div className="p-2 bg-gray-950 rounded-lg">
+            <div className="text-[10px] text-gray-600">Payer Identity</div>
+            <div className="text-xs font-mono text-gray-300 break-all">{settlement.payer}</div>
+          </div>
+        )}
+        {settlement.explorerUrl && (
+          <a
+            href={settlement.explorerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 p-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span className="text-xs font-medium">View on Stellar Explorer</span>
+          </a>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ============ Helpers ============
 function Stat({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
@@ -633,36 +676,36 @@ function buildFlowSteps(scenario: ScenarioConfig, inputs: Record<string, string>
     case 'swap': return [
       { label: 'Agent queries token price', status: 'done', detail: `Free API — no charge` },
       { label: 'Requests swap execution', status: 'paywall', detail: `Server returns HTTP 402 — payment required` },
-      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.03 in USDC`, cost: 0.03 },
+      { label: 'x402 payment via Stellar', status: 'done', detail: `Agent pays $0.03 USDC · Soroban auth → Facilitator settle`, cost: 0.03 },
       { label: `Swap ${amount} ${inputs.fromSymbol || 'USDT'} → ${inputs.toSymbol || 'USDC'}`, status: 'done', detail: `BGW aggregator finds best route, gasless execution` },
     ]
     case 'bridge': return [
       { label: 'Check source chain balance', status: 'done', detail: 'Free API' },
       { label: 'Request cross-chain bridge', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.08 in USDC`, cost: 0.08 },
+      { label: 'x402 payment via Stellar', status: 'done', detail: `Agent pays $0.08 USDC · Facilitator settled on Stellar`, cost: 0.08 },
       { label: `Bridge ${amount} USDC: ${(inputs.fromChain || 'base').toUpperCase()} → ${(inputs.toChain || 'bnb').toUpperCase()}`, status: 'done', detail: 'Gasless cross-chain transfer initiated' },
     ]
     case 'limit-order': return [
       { label: `Set target: ${inputs.token || 'ETH'} ${inputs.direction === 'below' ? '≤' : '≥'} $${inputs.targetPrice || '4000'}`, status: 'done' },
-      { label: 'Open monitoring session', status: 'paywall', detail: 'Server returns 402 — session payment' },
-      { label: 'MPP session payment', status: 'done', detail: `$0.01 per price check`, cost: 0.01 },
+      { label: 'Open monitoring session', status: 'paywall', detail: 'Server returns 402 — payment required' },
+      { label: 'x402 session payment', status: 'done', detail: `$0.01 per price check`, cost: 0.01 },
       { label: 'Monitoring active', status: 'done', detail: `Will auto-execute ${inputs.amount || '0.5'} ${inputs.token || 'ETH'} swap when target hit` },
     ]
     case 'security-scan': return [
       { label: 'Agent receives swap request', status: 'done', detail: 'Wants to verify contract safety first' },
       { label: 'Request security audit', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.01`, cost: 0.01 },
+      { label: 'x402 payment via Stellar', status: 'done', detail: `Agent pays $0.01 USDC`, cost: 0.01 },
       { label: 'Contract analysis complete', status: 'done', detail: 'Risk score, tax analysis, honeypot check' },
     ]
     case 'trade-signal': return [
       { label: 'Request trade signal analysis', status: 'paywall', detail: 'Server returns HTTP 402' },
-      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.02`, cost: 0.02 },
+      { label: 'x402 payment via Stellar', status: 'done', detail: `Agent pays $0.02 USDC`, cost: 0.02 },
       { label: 'On-chain volume analysis', status: 'done', detail: '24h buy/sell ratio computed from BGW data' },
     ]
     case 'alpha-scanner': return [
       { label: `Fetch BGW ${inputs.listType || 'Hotpicks'} rankings`, status: 'done', detail: 'Real-time trending tokens' },
       { label: 'Request Alpha Scanner', status: 'paywall', detail: 'Server returns HTTP 402 — $0.05' },
-      { label: 'MPP payment via Stellar', status: 'done', detail: `Agent pays $0.05`, cost: 0.05 },
+      { label: 'x402 payment via Stellar', status: 'done', detail: `Agent pays $0.05 USDC · Facilitator settled`, cost: 0.05 },
       { label: `Security audit × ${inputs.limit || '5'} tokens`, status: 'done', detail: 'Parallel contract risk checks' },
       { label: 'Volume analysis + signal generation', status: 'done', detail: 'Buy/sell ratio → composite signal per token' },
     ]
@@ -813,7 +856,7 @@ function AlphaScannerResult({ inputs, data }: { inputs: Record<string, string>; 
                 <div className="mx-3 p-2 bg-gray-950/50 rounded-b-lg border-x border-b border-gray-800 space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-emerald-400">✓ Swap {tradeState[i].result?.mode === 'real' ? 'order created' : 'quoted'}</span>
-                    <span className="text-[10px] text-gray-600">MPP: $0.03</span>
+                    <span className="text-[10px] text-gray-600">x402: $0.03</span>
                   </div>
                   {tradeState[i].result?.orderId && (
                     <div className="text-[9px] font-mono text-gray-600 truncate">
@@ -840,7 +883,7 @@ function AlphaScannerResult({ inputs, data }: { inputs: Record<string, string>; 
       <div className="grid grid-cols-3 gap-3 text-xs pt-2 border-t border-gray-800">
         <Stat label="Data Source" value="BGW Hotpicks" />
         <Stat label="Enrichment" value="Security + Volume" />
-        <Stat label="MPP Fee" value="$0.05 scan + $0.03/trade" />
+        <Stat label="x402 Fee" value="$0.05 scan + $0.03/trade" />
       </div>
 
       <div className="p-2 rounded bg-gray-950 text-[10px] text-gray-600">

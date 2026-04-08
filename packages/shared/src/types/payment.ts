@@ -1,16 +1,15 @@
 /**
  * Payment Abstraction Layer (AD-2)
  *
- * Provider-neutral interfaces for MPP payment processing.
+ * Protocol-neutral interfaces for x402 payment processing.
  * Business code depends only on these types — never on
- * tempo* / stellar* provider-specific fields.
+ * @x402/* protocol-specific fields directly.
  *
- * Abstraction is coupled with mppx (createMppxMethods).
- * Within MPP: Tempo↔Stellar zero-change switch.
- * x402 fallback requires thin assembly layer (+4~8h).
+ * Server side uses @x402/hono paymentMiddleware() declarative config.
+ * Client side uses ClientPaymentAdapter.fetch() which wraps x402HTTPClient.
  */
 
-export type PaymentRail = 'stellar' | 'tempo' | 'x402-stellar'
+export type PaymentRail = 'x402-stellar' | 'stellar' | 'tempo'
 
 export interface PaymentRecord {
   id: string
@@ -26,23 +25,15 @@ export interface PaymentRecord {
   explorerUrl: string
 }
 
-/**
- * Server-side adapter: creates mppx methods for the Hono server
- * and provides settlement verification.
- */
-export interface ServerPaymentAdapter {
+export interface ServerPaymentConfig {
   rail: PaymentRail
-  createMppxMethods(): unknown[]
-  verifySettlement(txHash: string): Promise<boolean>
-  getExplorerUrl(txHash: string): string
+  payTo: string
+  network: string
+  facilitatorUrl: string
 }
 
-/**
- * Client-side adapter: creates mppx methods for the agent
- * and provides payer identity.
- */
 export interface ClientPaymentAdapter {
   rail: PaymentRail
-  createMppxMethods(): unknown[]
+  fetch(url: string, opts?: RequestInit): Promise<Response>
   getPayerIdentity(): string
 }

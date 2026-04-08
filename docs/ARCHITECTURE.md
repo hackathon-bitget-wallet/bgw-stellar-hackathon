@@ -2,33 +2,34 @@
 
 ## Overview
 
-The system consists of four packages in a Bun monorepo, connected by the MPP (Machine Payment Protocol) over Stellar:
+The system consists of four packages in a Bun monorepo, connected by the x402 payment protocol over Stellar:
 
 ```
-Agent CLI ──[HTTP 402 + Stellar]──► Hono Server ──► BGW DeFi API
-    │                                    │
-    │                                    ├──► Stellar Testnet (settlement)
-    │                                    ├──► Audit Log (NDJSON)
-    │                                    │
+Agent CLI ──[HTTP 402 + x402 Stellar]──► Hono Server ──► BGW DeFi API
+    │                                        │
+    │                                        ├──► x402 Facilitator (x402.org)
+    │                                        ├──► Stellar Testnet (USDC settlement)
+    │                                        ├──► Audit Log (NDJSON)
+    │                                        │
     └──[observes via WebSocket]──► Dashboard (React)
 ```
 
-## Payment Flow (MPP Charge Mode)
+## Payment Flow (x402 Protocol)
 
-The core innovation is using Stellar as the settlement layer for machine-to-machine micropayments via the MPP protocol:
+The core innovation is using Stellar as the settlement layer for machine-to-machine micropayments via the x402 protocol:
 
 ```
 1. Agent calls:  GET /api/paid/security-scan
-2. Server:       Returns 402 + WWW-Authenticate challenge
-                 Challenge includes: recipient, currency (XLM SAC), amount, nonce
-3. Agent (mppx): Parses challenge
-                 Builds Soroban SAC transfer(agent → server, amount)
-                 Signs with Stellar keypair
-                 Submits to Stellar testnet (or sends signed XDR to server)
-4. Agent:        Retries request with Authorization: Payment <credential>
-5. Server:       Verifies credential → verifies on-chain settlement
-                 Returns 200 + API data + Payment-Receipt header
-6. Server:       Asynchronously verifies tx via Horizon API
+2. Server:       Returns 402 + PAYMENT-REQUIRED header
+                 Requirements include: scheme, price, network, payTo, asset
+3. Agent (x402): Parses payment requirements
+                 Signs Soroban authorization via ExactStellarScheme
+                 Sends signed auth to x402 Facilitator
+                 Facilitator settles USDC on Stellar testnet
+4. Agent:        Retries request with PAYMENT-SIGNATURE header
+5. Server:       Verifies settlement via Facilitator
+                 Returns 200 + API data + PAYMENT-RESPONSE header (contains txHash)
+6. Server:       Records settlement data to store and audit log
                  Updates dashboard via WebSocket
 ```
 
@@ -37,7 +38,7 @@ The core innovation is using Stellar as the settlement layer for machine-to-mach
 - **Sub-second finality** — 5-second ledger close, suitable for synchronous API calls
 - **Negligible fees** — ~0.00001 XLM per transaction, enabling true micropayments
 - **Soroban Asset Contracts (SAC)** — Wrap classic Stellar assets as smart contracts, enabling programmable payments
-- **`@stellar/mpp` SDK** — First-party Stellar MPP implementation with charge mode
+- **x402 SDK** — `@x402/stellar` with `ExactStellarScheme` for both client and server
 
 ## Dual Wallet Model (AD-1)
 
@@ -54,7 +55,7 @@ The agent maintains two completely isolated cryptographic identities:
 │  │  Public: G...    │  │  Addr: 0x...    │  │
 │  │                  │  │                 │  │
 │  │  Used for:       │  │  Used for:      │  │
-│  │  - MPP payments  │  │  - Swap signing │  │
+│  │  - x402 payment  │  │  - Swap signing │  │
 │  │  - 402 auth      │  │  - Bridge exec  │  │
 │  └──────────────────┘  └─────────────────┘  │
 │                                             │
@@ -67,47 +68,61 @@ The agent maintains two completely isolated cryptographic identities:
 
 ## Payment Abstraction Layer (AD-2)
 
-Business code never imports `@stellar/mpp` or `@stellar/stellar-sdk` directly. Instead, it uses adapter interfaces:
+Business code never imports `@x402/*` or `@stellar/stellar-sdk` directly. Instead, it uses adapter interfaces:
 
 ```typescript
 // packages/shared/src/types/payment.ts
 
-interface ServerPaymentAdapter {
-  rail: string
-  createMppxMethods(): any[]
+interface ServerPaymentConfig {
+  rail: PaymentRail
   verifySettlement(txHash: string): Promise<boolean>
   getExplorerUrl(txHash: string): string
 }
 
 interface ClientPaymentAdapter {
-  rail: string
-  createMppxMethods(): any[]
+  rail: PaymentRail
+  fetch(url: string, opts?: RequestInit): Promise<Response>
   getPayerIdentity(): string
 }
 ```
 
 **Implementations:**
-- `packages/server/src/adapters/stellar-server.ts` — Server-side Stellar adapter
-- `packages/agent/src/adapters/stellar-client.ts` — Client-side Stellar adapter
+- `packages/server/src/adapters/stellar-server.ts` — x402 ResourceServer + ExactStellarScheme (server)
+- `packages/agent/src/adapters/stellar-client.ts` — x402 Client + wrapFetchWithPayment (client)
 
 **Benefits:**
-- Swap payment rails without changing business logic (e.g., Stellar → x402 → custom)
+- Swap payment rails without changing business logic
 - Testable in isolation
 - Clear dependency boundaries
+
+## TLS Proxy Architecture
+
+In corporate networks with TLS inspection, the runtime cannot directly reach external HTTPS endpoints. Two local proxies forward requests via `curl -sk`:
+
+```
+Agent / Server  ──[HTTP]──► soroban-proxy.ts (8899) ──[curl -sk]──► soroban-testnet.stellar.org
+                                                                     horizon-testnet.stellar.org
+
+Server          ──[HTTP]──► x402-facilitator-proxy.ts (8898) ──[curl -sk]──► www.x402.org/facilitator
+```
+
+`scripts/start.sh` launches both proxies automatically before starting the server.
 
 ## Server Architecture
 
 ```
 Hono App
 ├── Middleware: CORS
+├── Middleware: settlementRecorder(priceMap)                     ← audit (outer — runs last on response)
+├── Middleware: paymentMiddleware(routesConfig, resourceServer)  ← x402 (inner — sets PAYMENT-RESPONSE)
 ├── Routes
 │   ├── /health                    → System status (rail, network, version)
 │   ├── /api/free/*                → Free endpoints (no payment)
-│   ├── /api/paid/*                → Paid endpoints
-│   │   └── charge() middleware    → MPP 402 challenge/verify cycle
-│   │       ├── If no credential   → Return 402 + WWW-Authenticate
-│   │       ├── If valid payment   → Proceed to handler
-│   │       └── After handler      → Attach Payment-Receipt header
+│   ├── /api/paid/*                → Paid endpoints (x402 RoutesConfig)
+│   │   └── paymentMiddleware      → x402 402 challenge/verify cycle
+│   │       ├── If no PAYMENT-SIGNATURE  → Return 402 + PAYMENT-REQUIRED
+│   │       ├── If valid payment         → Proceed to handler
+│   │       └── After handler            → Attach PAYMENT-RESPONSE header
 │   ├── /api/demo/*                → Demo endpoints (@demo-only)
 │   └── /api/dashboard/*           → Dashboard REST API
 ├── WebSocket: /ws                 → Real-time event broadcast
@@ -119,20 +134,22 @@ Hono App
     └── Audit log (NDJSON append-only file)
 ```
 
-### Charge Middleware
+### x402 Payment Middleware
 
-The `charge()` function bridges `@stellar/mpp`'s Request→Response pattern to Hono's middleware pattern:
+The `paymentMiddleware()` from `@x402/hono` handles the 402 challenge/verify cycle declaratively:
 
 ```typescript
-function charge(opts: { amount: string }) {
-  return async (c: Context, next: Next) => {
-    const handler = mppx.stellar.charge(opts)
-    const result = await handler(c.req.raw)
-    if (result.status === 402) return result.challenge
-    await next()
-    c.res = result.withReceipt(c.res)  // Attach Payment-Receipt
-  }
+import { paymentMiddleware } from '@x402/hono'
+import type { RoutesConfig } from '@x402/core/server'
+
+const routes: RoutesConfig = {
+  'GET /api/paid/security-scan': {
+    accepts: { scheme: 'exact', network: 'stellar:testnet', price: '$0.01', resource: 'security-scan' }
+  },
+  // ...
 }
+
+app.use(paymentMiddleware(routes, resourceServer))
 ```
 
 ## Agent Architecture
@@ -140,10 +157,10 @@ function charge(opts: { amount: string }) {
 ```
 Agent CLI
 ├── Initialization
-│   ├── Stellar payer (ClientPaymentAdapter)
+│   ├── Stellar payer (ClientPaymentAdapter → wrapFetchWithPayment)
 │   ├── EVM executor (viem)
 │   └── Guard Rails engine
-├── mppx client (wraps fetch with auto-pay)
+├── x402 paidFetch (wraps fetch with auto-pay via ExactStellarScheme)
 ├── Demo scenarios
 │   ├── Swap        → POST /api/paid/swap ($0.03)
 │   ├── Limit Order → POST /api/paid/limit-order ($0.01)
@@ -161,9 +178,9 @@ Agent CLI
 |------|-----------------|
 | L0 | `bun run build` — all 4 packages compile |
 | L1 | `bun run typecheck` — all 4 packages type-check |
-| L2 | `/health` returns 200 with `rail: "stellar"` |
-| L3 | Unauthenticated request returns 402 + `WWW-Authenticate` header |
-| L4 | Agent completes autonomous paid flow (402 → pay → 200) |
+| L2 | `/health` returns 200 with `rail: "x402-stellar"` |
+| L3 | Unauthenticated request returns 402 + `PAYMENT-REQUIRED` header |
+| L4 | Agent completes autonomous paid flow (402 → sign → settle → 200) |
 | L5 | Stellar tx hash verified on Horizon (`successful: true`) |
 | L6 | Dashboard shows transaction with `explorerUrl` |
 
@@ -175,22 +192,22 @@ Every gate produces an artifact in `verification-evidence/`:
 ### Transaction Lifecycle
 
 ```
-1. Agent → mppx.fetch(url)
-2.   mppx → Server: GET /api/paid/... (no auth)
-3.   Server → mppx: 402 + challenge
-4.   mppx → Stellar: submit transfer tx
-5.   mppx → Server: GET /api/paid/... (with credential)
-6.   Server: verify credential → call BGW → build response
-7.   Server → Store: addTransaction() → audit log append
-8.   Server → WebSocket: broadcast update
-9.   Server → mppx: 200 + data + Payment-Receipt header
-10.  Server → (async) Horizon: verify tx → update status
+1.  Agent → paidFetch(url)
+2.    paidFetch → Server: GET /api/paid/... (no auth)
+3.    Server → paidFetch: 402 + PAYMENT-REQUIRED
+4.    paidFetch → x402 Facilitator: signed Soroban auth
+5.    Facilitator → Stellar: submit USDC transfer
+6.    paidFetch → Server: GET /api/paid/... (with PAYMENT-SIGNATURE)
+7.    Server: verify via Facilitator → call BGW → build response
+8.    Server → Store: addTransaction() → audit log append
+9.    Server → WebSocket: broadcast update
+10.   Server → paidFetch: 200 + data + PAYMENT-RESPONSE header
 ```
 
 ### Audit Log Format
 
 ```jsonl
-{"id":"uuid","type":"mpp-charge","service":"Security Scan","amount":0.01,"rail":"stellar","timestamp":"..."}
+{"id":"uuid","type":"x402-charge","service":"Security Scan","amount":0.01,"rail":"x402-stellar","timestamp":"..."}
 ```
 
 Append-only NDJSON file (`audit-log.ndjson`). Never modified, only appended.
@@ -213,7 +230,7 @@ All BGW responses are validated via `verifyBgwOutput()` before consumption.
 ## Security Considerations
 
 - **No hardcoded secrets** — All sensitive values from environment variables
-- **Fail fast** — Server refuses to start without `STELLAR_RECIPIENT` and `MPP_SECRET_KEY`
+- **Fail fast** — Server refuses to start without required Stellar and x402 config
 - **Guard Rails** — Agent-side spending limits, per-tx caps, emergency freeze
 - **Stellar address validation** — Regex validation for G.../S... format before use
 - **Audit trail** — Every payment logged to append-only NDJSON file

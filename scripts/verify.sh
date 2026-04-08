@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# === Verification Harness (AD-3) ===
+# === Verification Harness (AD-3) — x402 protocol ===
 # All verification gates bind to real commands and real artifacts.
 # Back-pressure: success = silent exit 0; failure = only error output.
 
@@ -17,20 +17,25 @@ bun run typecheck 2>&1 || { echo "FAIL: type check — confirm root package.json
 echo "=== L2: Health Check ==="
 HEALTH=$(curl -sf http://localhost:3001/health) || { echo "FAIL: health endpoint"; exit 1; }
 echo "$HEALTH" > "$EVIDENCE_DIR/health.json"
+RAIL=$(echo "$HEALTH" | jq -r '.rail')
+if [ "$RAIL" != "x402-stellar" ]; then
+  echo "FAIL: health rail expected 'x402-stellar', got '$RAIL'"; exit 1
+fi
+echo "EVIDENCE: health check passed (rail=$RAIL)"
 
-echo "=== L3: 402 Challenge (with WWW-Authenticate validation) ==="
+echo "=== L3: 402 Challenge (x402 PAYMENT-REQUIRED header) ==="
 CHALLENGE_HEADERS=$(curl -s -D - -o "$EVIDENCE_DIR/402-body.json" \
   http://localhost:3001/api/paid/security-scan)
 HTTP_CODE=$(echo "$CHALLENGE_HEADERS" | head -1 | grep -o '[0-9]\{3\}')
 if [ "$HTTP_CODE" != "402" ]; then
   echo "FAIL: expected 402, got $HTTP_CODE"; exit 1
 fi
-WWW_AUTH=$(echo "$CHALLENGE_HEADERS" | grep -i '^www-authenticate:')
-if [ -z "$WWW_AUTH" ]; then
-  echo "FAIL: 402 response missing WWW-Authenticate header"; exit 1
+PAYMENT_REQUIRED=$(echo "$CHALLENGE_HEADERS" | grep -i '^payment-required:')
+if [ -z "$PAYMENT_REQUIRED" ]; then
+  echo "FAIL: 402 response missing PAYMENT-REQUIRED header"; exit 1
 fi
 echo "$CHALLENGE_HEADERS" > "$EVIDENCE_DIR/402-challenge-headers.txt"
-echo "EVIDENCE: 402 challenge with WWW-Authenticate captured"
+echo "EVIDENCE: 402 challenge with PAYMENT-REQUIRED captured"
 
 echo "=== L4: Autonomous Paid Flow (AD-4: no demo endpoint dependency) ==="
 if [ "${SKIP_E2E:-0}" = "1" ]; then
@@ -54,12 +59,13 @@ for field in settlementTxHash rail explorerUrl executionAddress payerIdentity; d
     echo "FAIL: agent:once output missing required field: $field"; exit 1
   fi
 done
-echo "EVIDENCE: autonomous paid flow completed (structured output)"
+AGENT_RAIL=$(jq -r '.rail' "$AGENT_JSON_OUT")
+if [ "$AGENT_RAIL" != "x402-stellar" ]; then
+  echo "FAIL: agent:once rail expected 'x402-stellar', got '$AGENT_RAIL'"; exit 1
+fi
+echo "EVIDENCE: autonomous paid flow completed (rail=$AGENT_RAIL)"
 
 echo "=== L5: Stellar Tx Hash (must exist, otherwise FAIL) ==="
-if [ ! -f "$EVIDENCE_DIR/paid-response.json" ]; then
-  echo "FAIL: no paid-response.json — cannot verify Stellar tx"; exit 1
-fi
 TX_HASH=$(jq -r '.settlementTxHash // empty' "$EVIDENCE_DIR/paid-response.json")
 if [ -z "$TX_HASH" ]; then
   echo "FAIL: settlementTxHash missing from paid response"; exit 1

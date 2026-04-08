@@ -4,8 +4,8 @@ set -e
 BUN="/root/.bun/bin/bun"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-echo "🚀 MPP Agent Demo — Full Run"
-echo "=============================="
+echo "🚀 BGW x402 Agent Demo — Full Run"
+echo "===================================="
 echo ""
 
 # Kill any existing server on port 3001
@@ -13,7 +13,7 @@ lsof -ti:3001 | xargs -r kill 2>/dev/null || true
 sleep 0.5
 
 # Start server in background
-echo "🔧 Starting MPP Server on port 3001..."
+echo "🔧 Starting x402 Server on port 3001..."
 cd "$ROOT/packages/server"
 $BUN run src/index.ts &
 SERVER_PID=$!

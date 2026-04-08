@@ -6,7 +6,7 @@ export function ServerRevenue({ data }: { data: RevenueState | null }) {
 
   return (
     <div className="card">
-      <div className="card-header"><DollarSign className="inline-block w-4 h-4" /> Server Revenue (MPP Income)</div>
+      <div className="card-header"><DollarSign className="inline-block w-4 h-4" /> Server Revenue (x402 Income)</div>
 
       <div className="flex items-baseline gap-3 mb-4">
         <span className="text-3xl font-bold text-emerald-400">

@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e
 
-echo "🔧 MPP Agent Demo — Setup"
-echo "=========================="
+echo "🔧 BGW x402 Agent Demo — Setup"
+echo "================================="
 
 BUN="/root/.bun/bin/bun"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

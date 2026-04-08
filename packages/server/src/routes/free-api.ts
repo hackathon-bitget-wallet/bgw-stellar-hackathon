@@ -1,4 +1,4 @@
-// 免费端点 — 引流层，不需要 MPP 付费
+// 免费端点 — 引流层，不需要 x402 付费
 import { Hono } from 'hono'
 import { bgw } from '../bgw-client'
 

@@ -1,14 +1,14 @@
 # BGW DeFi Agent on Stellar
 
-> AI Agent that autonomously purchases DeFi analysis and execution capabilities from [Bitget Wallet](https://web3.bitget.com/) via Stellar micropayments (MPP protocol). The agent discovers on-chain opportunities, pays via HTTP 402, and receives Swap/Bridge/Security/Signal services — all settled instantly on Stellar testnet.
+> AI Agent that autonomously purchases DeFi analysis and execution capabilities from [Bitget Wallet](https://web3.bitget.com/) via the [x402 payment protocol](https://www.x402.org/) on Stellar. The agent discovers on-chain opportunities, pays via HTTP 402, and receives Swap/Bridge/Security/Signal services — all settled instantly on Stellar testnet through the x402 Facilitator.
 
 **Built for [Stellar Hacks: Agents](https://dorahacks.io/hackathon/stellar-agents-x402-stripe-mpp/detail)**
 
 ## Key Features
 
-- **Real Stellar Payments** — Every API call settles on Stellar testnet via `@stellar/mpp` charge mode. [Verify on Explorer →](https://stellar.expert/explorer/testnet)
+- **Real Stellar Payments** — Every API call settles USDC on Stellar testnet via x402 protocol + Facilitator. [Verify on Explorer →](https://stellar.expert/explorer/testnet)
 - **Production DeFi Backend** — Not mock data. BGW provides real swap quotes, cross-chain bridge routing, security audits, and trade signals across 10+ EVM chains.
-- **HTTP 402 Protocol** — Standards-based machine payment: Server returns 402 → Agent auto-pays on Stellar → Server delivers data. No API keys needed.
+- **HTTP 402 Protocol (x402)** — Standards-based machine payment: Server returns 402 with `PAYMENT-REQUIRED` header → Agent signs Soroban auth → Facilitator settles on-chain → Server delivers data. No API keys needed.
 - **Dual Wallet Model** — Stellar key pays for data; EVM key executes trades. Identities never cross.
 - **Guard Rails** — $50/day limit, $20/tx cap, emergency freeze, human approval queue. Agent has autonomy but can't go rogue.
 - **Real-time Dashboard** — WebSocket-powered React UI showing every transaction, Stellar Explorer links, and dual-wallet status.
@@ -18,14 +18,14 @@
 ```
 ┌──────────────────┐                                    ┌──────────────────────┐
 │   Agent CLI      │         HTTP 402 Challenge          │    Hono Server       │
-│                  │ ◄───────────────────────────────── │    (MPP Gateway)     │
+│                  │ ◄───────────────────────────────── │    (x402 Gateway)    │
 │  ┌────────────┐  │                                    │                      │
-│  │ Stellar    │  │   Stellar XLM Payment (on-chain)   │  ┌────────────────┐  │
-│  │ Payer Key  │──│──────────────────────────────────► │  │ @stellar/mpp   │  │
-│  │ (G...)     │  │                                    │  │ charge server  │  │
-│  └────────────┘  │   API Response (200 + Receipt)     │  └────────────────┘  │
-│                  │ ◄───────────────────────────────── │                      │
-│  ┌────────────┐  │                                    │  ┌────────────────┐  │
+│  │ Stellar    │  │   x402 Soroban Auth + Facilitator   │  ┌────────────────┐  │
+│  │ Payer Key  │──│──────────────────────────────────► │  │ @x402/hono     │  │
+│  │ (G...)     │  │                                    │  │ paymentMiddle  │  │
+│  └────────────┘  │   API Response (200 + PAYMENT-     │  └────────────────┘  │
+│                  │   RESPONSE header + tx hash)       │                      │
+│  ┌────────────┐  │ ◄───────────────────────────────── │  ┌────────────────┐  │
 │  │ EVM        │  │                                    │  │  BGW Client    │  │
 │  │ Executor   │  │                                    │  │  (DeFi Hub)    │  │
 │  │ (0x...)    │  │                                    │  └────────────────┘  │
@@ -36,14 +36,16 @@
 │  │ Rails      │  │                                    │  └────────────────┘  │
 │  └────────────┘  │                                    └──────────┬───────────┘
 └──────────────────┘                                               │
-        │                                                          │
-        │                                                ┌─────────▼──────────┐
-┌───────▼──────────┐                                     │   Stellar Testnet  │
-│   Dashboard      │ ◄── WebSocket live updates ──────── │   (XLM Settlement) │
-│   (React)        │                                     └────────────────────┘
-│   Real-time TX   │
-│   Explorer Links │
-└──────────────────┘
+        │                                    ┌──────────────┐      │
+        │                                    │ x402         │      │
+        │                                    │ Facilitator  │◄─────┘
+┌───────▼──────────┐                         │ (x402.org)   │
+│   Dashboard      │ ◄── WebSocket ───────── └──────┬───────┘
+│   (React)        │                                │
+│   Real-time TX   │                       ┌────────▼───────────┐
+│   Explorer Links │                       │  Stellar Testnet   │
+└──────────────────┘                       │  (USDC Settlement) │
+                                           └────────────────────┘
 ```
 
 ## Dual Wallet Model (AD-1)
@@ -52,17 +54,17 @@ The agent operates with two strictly isolated identities:
 
 | Identity | Env Variable | Format | Purpose |
 |----------|-------------|--------|---------|
-| **Stellar Payer** | `STELLAR_AGENT_SECRET` | `S[A-Z2-7]{55}` (secret) / `G[A-Z2-7]{55}` (public) | MPP 402 payments — pays for API access on Stellar |
+| **Stellar Payer** | `STELLAR_AGENT_SECRET` | `S[A-Z2-7]{55}` (secret) / `G[A-Z2-7]{55}` (public) | x402 payment identity — pays USDC for API access on Stellar |
 | **EVM Executor** | `EVM_EXECUTOR_PRIVATE_KEY` | `0x[a-fA-F0-9]{64}` | BGW on-chain operations — signs swaps, bridges |
 
-These two identities **never cross**: the Stellar key never touches EVM chains, the EVM key never signs Stellar transactions. This separation is enforced at the adapter layer (`ServerPaymentAdapter` / `ClientPaymentAdapter`).
+These two identities **never cross**: the Stellar key never touches EVM chains, the EVM key never signs Stellar transactions. This separation is enforced at the adapter layer (`ServerPaymentConfig` / `ClientPaymentAdapter`).
 
 ## Quick Start
 
 ### Prerequisites
 
 - [Bun](https://bun.sh/) v1.3+
-- A Stellar testnet account (auto-generated by setup script)
+- A Stellar testnet account with USDC trustline (see setup below)
 
 ### Setup
 
@@ -78,16 +80,25 @@ bash scripts/setup-stellar.sh
 # 3. Configure environment
 cp .env.example .env
 # Paste the keys from step 2 into .env
+# Fund USDC via https://faucet.circle.com (select Stellar testnet)
 
 # 4. Build all packages
 bun run build
 
-# 5. Start the server
-cd packages/server && bun run --env-file ../../.env src/index.ts
-
-# 6. (New terminal) Run the agent
-cd packages/agent && bun run --env-file ../../.env src/index.ts
+# 5. One-click start (all services + agent demo)
+bash scripts/start.sh --agent
 ```
+
+This single command starts TLS proxies, the server, waits for health, runs the agent demo, then keeps the server alive so you can view the Dashboard at http://localhost:3001.
+
+> **TLS proxies:** The start script launches two local HTTP proxies (ports 8898/8899)
+> that forward HTTPS via `curl -sk`, bypassing corporate TLS inspection.
+> If your network has no TLS inspection, edit `.env` to use public endpoints directly:
+> ```
+> SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
+> HORIZON_URL=https://horizon-testnet.stellar.org
+> X402_FACILITATOR_URL=https://www.x402.org/facilitator
+> ```
 
 ### Verify the Full Stack
 
@@ -100,17 +111,17 @@ This validates: build → typecheck → health → 402 challenge → paid flow �
 
 ## How It Works
 
-### The Payment Flow
+### The Payment Flow (x402 Protocol)
 
 1. **Agent requests a paid endpoint** (e.g., `/api/paid/security-scan`)
-2. **Server returns HTTP 402** with a `WWW-Authenticate` header containing a Stellar payment challenge
-3. **Agent's `mppx.fetch()` automatically**:
-   - Parses the challenge
-   - Builds a Stellar `transfer` transaction (XLM via SAC)
-   - Signs with the agent's Stellar keypair
-   - Submits to Stellar testnet
-   - Retries the original request with payment proof in `Authorization` header
-4. **Server verifies payment** via `Payment-Receipt`, returns the API data
+2. **Server returns HTTP 402** with a `PAYMENT-REQUIRED` header containing x402 payment requirements (scheme, price, network, payTo)
+3. **Agent's `wrapFetchWithPayment()` automatically**:
+   - Parses the x402 payment requirements
+   - Signs a Soroban authorization via `ExactStellarScheme`
+   - Sends the signed payment to the x402 Facilitator (`x402.org`)
+   - Facilitator settles USDC on Stellar testnet
+   - Retries the original request with `PAYMENT-SIGNATURE` header
+4. **Server verifies settlement** via Facilitator, returns the API data with `PAYMENT-RESPONSE` header containing the settlement tx hash
 5. **Transaction is recorded** in the audit log and broadcast to the dashboard via WebSocket
 
 ### Agent Guard Rails
@@ -131,7 +142,7 @@ Before every payment, the agent checks:
 | `GET /api/free/token-info?chain=eth&contract=0x...` | Token metadata |
 | `GET /api/free/search?q=bitcoin` | Token search |
 
-### Paid Endpoints (HTTP 402 → Stellar Payment)
+### Paid Endpoints (HTTP 402 → x402 Stellar Payment)
 
 | Endpoint | Price | Description |
 |----------|-------|-------------|
@@ -160,22 +171,22 @@ Before every payment, the agent checks:
 bgw-tempo-hackathon/
 ├── packages/
 │   ├── shared/          # Payment abstraction types (AD-2)
-│   │   └── src/types/payment.ts   # PaymentRecord, ServerPaymentAdapter, ClientPaymentAdapter
-│   ├── server/          # Hono API server + MPP gateway
+│   │   └── src/types/payment.ts   # PaymentRecord, ServerPaymentConfig, ClientPaymentAdapter
+│   ├── server/          # Hono API server + x402 gateway
 │   │   ├── src/
-│   │   │   ├── index.ts           # Server entry point
-│   │   │   ├── routes/paid-api.ts # Paid endpoints with charge() middleware
+│   │   │   ├── index.ts           # Server entry point (paymentMiddleware + settlementRecorder)
+│   │   │   ├── routes/paid-api.ts # Paid endpoints with x402 RoutesConfig
 │   │   │   ├── routes/demo-api.ts # Demo endpoints (@demo-only)
 │   │   │   ├── routes/dashboard.ts# Dashboard REST API
-│   │   │   ├── adapters/stellar-server.ts  # ServerPaymentAdapter implementation
+│   │   │   ├── adapters/stellar-server.ts  # x402 ResourceServer + ExactStellarScheme
 │   │   │   ├── store.ts           # In-memory state + audit log
 │   │   │   ├── bgw-client.ts      # BGW API client + verifyBgwOutput()
 │   │   │   └── wallet.ts          # Multi-chain + Stellar balance queries
 │   │   └── package.json
 │   ├── agent/           # Autonomous agent CLI
 │   │   ├── src/
-│   │   │   ├── index.ts           # Agent entry point (dual wallet, mppx.fetch)
-│   │   │   ├── adapters/stellar-client.ts  # ClientPaymentAdapter implementation
+│   │   │   ├── index.ts           # Agent entry point (dual wallet, x402 paidFetch)
+│   │   │   ├── adapters/stellar-client.ts  # ClientPaymentAdapter (wrapFetchWithPayment)
 │   │   │   └── guard-rails.ts     # Spending limits, address validation
 │   │   └── package.json
 │   └── dashboard/       # React + Tailwind + WebSocket UI
@@ -188,9 +199,12 @@ bgw-tempo-hackathon/
 │       │   └── hooks/useWebSocket.ts
 │       └── package.json
 ├── scripts/
-│   ├── verify.sh        # Executable verification harness (AD-3) — L0-L6
-│   ├── setup-stellar.sh # Stellar testnet account generator
-│   └── soroban-proxy.ts # Local HTTP proxy for corporate networks
+│   ├── start.sh                  # One-click start (proxies + server + optional agent)
+│   ├── verify.sh                 # Executable verification harness (AD-3) — L0-L6
+│   ├── diagnose.sh               # Component-level diagnostic
+│   ├── setup-stellar.sh          # Stellar testnet account generator
+│   ├── soroban-proxy.ts          # Soroban/Horizon TLS proxy (port 8899)
+│   └── x402-facilitator-proxy.ts # x402 Facilitator TLS proxy (port 8898)
 ├── docs/
 │   ├── STELLAR-HACKATHON-PLAN.md  # Full hackathon plan (v16)
 │   ├── ARCHITECTURE.md            # Architecture deep-dive
@@ -205,7 +219,7 @@ bgw-tempo-hackathon/
 | ID | Decision | Rationale |
 |----|----------|-----------|
 | AD-1 | Dual Wallet Model | Stellar pays, EVM executes. No identity cross-contamination. |
-| AD-2 | Payment Abstraction Layer | `ServerPaymentAdapter` / `ClientPaymentAdapter` interfaces decouple business code from Stellar specifics. Enables future rail swaps. |
+| AD-2 | Payment Abstraction Layer | `ServerPaymentConfig` / `ClientPaymentAdapter` interfaces decouple business code from protocol specifics. Enables future rail swaps. |
 | AD-3 | Verification as Code | `scripts/verify.sh` with L0-L6 gates. Every claim has an artifact in `verification-evidence/`. |
 | AD-4 | Demo/Formal Path Isolation | `demo-api.ts` marked `@demo-only`. `verify.sh` only validates the autonomous path. |
 
@@ -213,10 +227,10 @@ bgw-tempo-hackathon/
 
 All Stellar interactions are real testnet transactions, verifiable on [Stellar Expert](https://stellar.expert/explorer/testnet):
 
-- **Payment settlement**: Agent → Server XLM transfer via Soroban SAC
+- **Payment settlement**: Agent → x402 Facilitator → USDC transfer on Stellar via Soroban SAC
 - **On-chain verification**: Server queries Horizon API to confirm `successful: true`
 - **Explorer links**: Every dashboard transaction includes a clickable Stellar Explorer URL
-- **Payment-Receipt header**: Server returns signed receipt with Stellar tx hash
+- **PAYMENT-RESPONSE header**: Server returns x402 response with settlement tx hash
 
 Example verification:
 ```bash
@@ -230,8 +244,8 @@ curl https://horizon-testnet.stellar.org/transactions/<TX_HASH>
 |-------|-----------|
 | Runtime | [Bun](https://bun.sh/) |
 | Server | [Hono](https://hono.dev/) |
-| Payment Protocol | [MPP](https://github.com/nichochar/mppx) (`@stellar/mpp` + `mppx`) |
-| Blockchain (Payment) | [Stellar](https://stellar.org/) testnet (XLM via SAC) |
+| Payment Protocol | [x402](https://www.x402.org/) (`@x402/hono` + `@x402/fetch` + `@x402/stellar`) |
+| Blockchain (Payment) | [Stellar](https://stellar.org/) testnet (USDC via Soroban SAC) |
 | Blockchain (Execution) | EVM chains via [Viem](https://viem.sh/) |
 | DeFi Backend | [Bitget Wallet API](https://web3.bitget.com/) |
 | Dashboard | [React](https://react.dev/) + [Tailwind CSS](https://tailwindcss.com/) |
@@ -244,10 +258,10 @@ This project targets multiple [Stellar Hacks: Agents](https://dorahacks.io/hacka
 - **Financial market data** — Alpha Scanner, Trade Signal
 - **Trading signals** — Automated buy/sell/neutral analysis
 - **Security vulnerability scanning** — Smart contract audits
-- **Paid agent services / APIs** — Complete MPP 402 payment system
+- **Paid agent services / APIs** — Complete x402 payment system with USDC on Stellar
 - **Agent wallets & coordination** — Guard Rails + Dashboard
 - **DeFi integrations** — BGW Swap/Bridge across 10+ chains
-- **Agent-to-agent payments** — MPP protocol enables machine-to-machine payment
+- **Agent-to-agent payments** — x402 protocol enables machine-to-machine payment
 
 ## License
 

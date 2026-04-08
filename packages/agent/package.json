@@ -1,5 +1,5 @@
 {
-  "name": "@mpp-demo/agent",
+  "name": "@bgw-demo/agent",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,10 +13,11 @@
     "demo:signal": "bun run src/index.ts signal"
   },
   "dependencies": {
-    "@mpp-demo/shared": "workspace:*",
-    "@stellar/mpp": "^0.2.0",
+    "@bgw-demo/shared": "workspace:*",
     "@stellar/stellar-sdk": "^14.6.1",
-    "mppx": "^0.4.11",
+    "@x402/core": "^2.9.0",
+    "@x402/fetch": "^2.9.0",
+    "@x402/stellar": "^2.9.0",
     "viem": "^2.47.4"
   }
 }

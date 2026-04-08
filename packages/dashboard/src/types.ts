@@ -1,6 +1,6 @@
 export interface Transaction {
   id: string
-  type: 'mpp-charge' | 'cross-chain' | 'approval-pending'
+  type: 'x402-charge' | 'cross-chain' | 'approval-pending'
   service: string
   amount: number
   method: string
@@ -52,8 +52,8 @@ export interface PendingApproval {
 export type WsEvent =
   | { type: 'new-transaction'; transaction: Transaction }
   | { type: 'revenue-update'; endpoint: string }
+  | { type: 'verification-update'; txId: string; status: string }
   | { type: 'guard-rails-update'; config: GuardRailsConfig }
   | { type: 'new-approval'; approval: PendingApproval }
   | { type: 'approval-resolved'; id: string; action: string }
   | { type: 'emergency'; action: 'freeze' | 'unfreeze' }
-  | { type: 'session-update'; endpoint: string }

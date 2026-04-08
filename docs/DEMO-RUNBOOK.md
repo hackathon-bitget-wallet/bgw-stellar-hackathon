@@ -1,388 +1,286 @@
-# Demo Runbook — BGW DeFi Agent on Stellar
+# Demo Runbook — BGW DeFi Agent on Stellar (x402 Protocol)
 
-> 完整可执行的 Demo 操作手册。按顺序执行每一步即可完成全部演示 + 视频录制。
+> Dual-track demo runbook: **Formal Proof** (autonomous agent) + **Operator Demo** (Dashboard interactive).
+> Follow sections in order for video recording. Total demo time: ~2.5 minutes.
+>
+> Last verified: 2026-04-07 — All 8 x402 payments settled on Stellar testnet, L0-L6 gates passed.
 
 ---
 
-## 0. 环境确认
+## 0. Environment Setup
 
 ```bash
-# 确认在项目根目录
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon
+cd bgw-tempo-hackathon
 
-# 确认 .env 存在且关键变量齐全
-grep -c "STELLAR_SECRET\|STELLAR_RECIPIENT\|STELLAR_AGENT_SECRET\|MPP_SECRET_KEY" .env
-# 预期输出: 4 (四个变量都存在)
+# Confirm .env has required variables
+grep -c "STELLAR_RECIPIENT\|STELLAR_AGENT_SECRET\|X402_NETWORK\|X402_FACILITATOR_URL" .env
+# Expected: 4
 
-# 确认依赖已安装
-ls node_modules/@stellar/mpp/package.json && echo "✅ deps OK"
-
-# 确认 build 正常
+# Build all packages
 bun run build
-# 预期: 4 packages 全部成功，dashboard dist 生成
+# Expected: 4 packages succeed (@bgw-demo/shared, agent, server, dashboard)
 ```
 
 ---
 
-## 1. 启动服务（3 个终端）
-
-### 终端 A — Soroban 代理（仅企业网络需要）
+## 1. Start All Services (One Command)
 
 ```bash
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon
-bun run scripts/soroban-proxy.ts
+bash scripts/start.sh
 ```
 
-预期输出：
+This starts:
+- Soroban/Horizon TLS proxy (port 8899)
+- x402 Facilitator TLS proxy (port 8898)
+- API Server (port 3001)
+
+Wait for:
 ```
-Soroban/Horizon proxy: http://127.0.0.1:8899
-  Soroban RPC: POST http://127.0.0.1:8899/
-  Horizon:     GET  http://127.0.0.1:8899/horizon/...
+✅ Server is ready!
+═══════════════════════════════════════════
+  All services running:
+    🔌 Soroban proxy:     http://127.0.0.1:8899
+    🔌 Facilitator proxy: http://127.0.0.1:8898
+    🌐 Server:            http://localhost:3001
+    📊 Dashboard:         http://localhost:3001
+═══════════════════════════════════════════
 ```
 
-> 保持此终端运行，不要关闭。
+Open **http://localhost:3001/** in browser — you should see "BGW DeFi Agent Dashboard" with "x402 Payment Protocol" subtitle.
 
-### 终端 B — API Server
+---
+
+## 2. Pre-flight Checks
+
+Open a **new terminal** and run:
 
 ```bash
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon/packages/server
-bun run --env-file ../../.env src/index.ts
-```
+cd bgw-tempo-hackathon
 
-预期输出（关键行）：
-```
-  🚀 MPP Agent Server v0.3.0-stellar
-  ─────────────────────────────────────
-  📡 http://127.0.0.1:3001
-  💰 Rail: stellar | Network: testnet
-  📂 Dashboard search paths:
-     ✅ .../packages/dashboard/dist
-```
+# Health check
+curl -s http://localhost:3001/health | python3 -m json.tool
+# Expected: "rail": "x402-stellar", "network": "stellar:testnet"
 
-> 确认看到 `✅` 标记的 Dashboard 路径。保持此终端运行。
-
-### 终端 C — 操作终端（执行 Demo 命令）
-
-```bash
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon
+# 402 challenge test
+curl -s -o /dev/null -w "%{http_code}" 'http://localhost:3001/api/paid/security-scan?chain=eth'
+# Expected: 402
 ```
 
 ---
 
-## 2. 验证基础服务
+## 3. FORMAL PROOF — Autonomous Agent Path
 
-在终端 C 中依次执行：
+> This section demonstrates the **autonomous** payment path: no human clicks, no demo endpoints.
+> The agent independently handles 402 → x402 sign → Facilitator settle → 200.
 
-### 2.1 Health Check
-
-```bash
-curl -s http://localhost:3001/health | jq .
-```
-
-预期输出：
-```json
-{
-  "status": "ok",
-  "version": "0.3.0-stellar",
-  "rail": "stellar",
-  "network": "testnet",
-  "recipient": "G..."
-}
-```
-
-### 2.2 Dashboard 页面
-
-浏览器打开 **http://localhost:3001/**
-
-预期：看到 MPP Agent Dashboard 页面，包含：
-- 顶部标题 "MPP Agent Dashboard"
-- Wallet Portfolio 面板
-- Demo Panel 面板
-- Transaction Feed（暂时为空）
-
-### 2.3 Dashboard API
+### 3.1 Single Paid Flow (Security Scan, $0.01 USDC)
 
 ```bash
-curl -s http://localhost:3001/api/dashboard/identities | jq .
-```
-
-预期输出包含：
-```json
-{
-  "stellarPayer": {
-    "type": "stellar",
-    "address": "G...",
-    "network": "testnet",
-    "role": "MPP payer (agent)",
-    "balances": [...]
-  },
-  "evmExecutor": { ... },
-  "rail": "stellar"
-}
-```
-
----
-
-## 3. 演示 402 Payment Challenge（MPP 协议核心）
-
-### 3.1 无支付凭证请求 — 触发 402
-
-```bash
-curl -i http://localhost:3001/api/paid/security-scan
-```
-
-预期：
-```
-HTTP/1.1 402 Payment Required
-...
-```
-
-响应 body 包含 MPP 支付挑战信息（amount、currency、recipient 等）。
-
-### 3.2 其他端点同样返回 402
-
-```bash
-curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/api/paid/swap
-# 输出: 402
-
-curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/api/paid/trade-signal
-# 输出: 402
-
-curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/api/paid/bridge
-# 输出: 402
-```
-
----
-
-## 4. Agent 自主支付流程（核心演示）
-
-### 4.1 Security Scan（$0.01 XLM）
-
-```bash
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon/packages/agent
+cd packages/agent
 bun run --env-file ../../.env src/index.ts \
   --once --action security-scan \
   --json-out /tmp/demo-security-scan.json
 ```
 
-预期输出流程：
-1. Agent 启动，显示双钱包身份
-2. Guard Rails 检查通过
-3. 调用 `/api/paid/security-scan` → 收到 402
-4. mppx 自动构建 Stellar 支付交易、签名、提交
-5. 重试请求 → 收到 200 + 业务数据
+**What to narrate:**
+1. Agent starts, displays dual wallet identities (Stellar `G...` + EVM `0x...`)
+2. Guard Rails check passes ($50/day limit)
+3. Calls `/api/paid/security-scan` → receives HTTP 402 + `PAYMENT-REQUIRED` header
+4. x402 client auto-signs Soroban auth → Facilitator settles USDC on Stellar
+5. Retries with `PAYMENT-SIGNATURE` → receives **200** + business data + `PAYMENT-RESPONSE`
 
-查看结果：
-```bash
-cat /tmp/demo-security-scan.json | jq .
+Expected output:
+```
+  💰 Calling /api/paid/security-scan...
+  ✅ Result (status 200):
+  { "chain": "eth", "contract": "0x...", "audit": { ... } }
 ```
 
-预期 JSON 包含：
+### 3.2 Verify On-chain Settlement
+
+```bash
+cat /tmp/demo-security-scan.json | python3 -m json.tool
+```
+
+Expected (real values from E2E test):
 ```json
 {
-  "settlementTxHash": "3dbf35edd...",
-  "rail": "stellar",
-  "explorerUrl": "https://stellar.expert/explorer/testnet/tx/...",
-  "executionAddress": "0x...",
-  "payerIdentity": "G..."
+  "settlementTxHash": "35d2b84b878d093511bcb029074ac6bb...",
+  "rail": "x402-stellar",
+  "explorerUrl": "https://stellar.expert/explorer/testnet/tx/35d2b84b...",
+  "payerIdentity": "GCOAPVWQP5DUWF5ILQN72WMOXS6U3E5EJ4WEKQP5GK2YXT4VMNQ5PH32",
+  "amount": 0.01,
+  "currency": "USDC"
 }
 ```
 
-### 4.2 Token Swap（$0.03 XLM）
+### 3.3 Horizon Verification
 
 ```bash
-bun run --env-file ../../.env src/index.ts \
-  --once --action swap \
-  --json-out /tmp/demo-swap.json
-
-cat /tmp/demo-swap.json | jq .
+TX_HASH=$(python3 -c "import json; print(json.load(open('/tmp/demo-security-scan.json'))['settlementTxHash'])")
+curl -s "http://127.0.0.1:8899/horizon/transactions/$TX_HASH" | python3 -c "
+import json, sys
+tx = json.load(sys.stdin)
+print(f'Hash:       {tx[\"hash\"]}')
+print(f'Successful: {tx[\"successful\"]}')
+print(f'Created:    {tx[\"created_at\"]}')
+"
 ```
 
-### 4.3 Trade Signal（$0.02 XLM）
+Expected: `Successful: True`
 
-```bash
-bun run --env-file ../../.env src/index.ts \
-  --once --action trade-signal \
-  --json-out /tmp/demo-trade-signal.json
+### 3.4 Stellar Expert (Browser)
 
-cat /tmp/demo-trade-signal.json | jq .
-```
-
-### 4.4 Cross-chain Bridge（$0.08 XLM）
-
-```bash
-bun run --env-file ../../.env src/index.ts \
-  --once --action bridge \
-  --json-out /tmp/demo-bridge.json
-
-cat /tmp/demo-bridge.json | jq .
-```
-
-### 4.5 Limit Order（$0.01 XLM）
-
-```bash
-bun run --env-file ../../.env src/index.ts \
-  --once --action limit-order \
-  --json-out /tmp/demo-limit-order.json
-
-cat /tmp/demo-limit-order.json | jq .
-```
-
-### 4.6 Alpha Scanner（$0.05 XLM）
-
-```bash
-bun run --env-file ../../.env src/index.ts \
-  --once --action alpha-scanner \
-  --json-out /tmp/demo-alpha-scanner.json
-
-cat /tmp/demo-alpha-scanner.json | jq .
-```
+Open the `explorerUrl` from step 3.2 in browser. Show:
+- Transaction status: `successful`
+- USDC payment operation visible
+- Source account matches facilitator signer
 
 ---
 
-## 5. 链上验证
-
-### 5.1 查看某笔交易的 Stellar Explorer 链接
+## 4. FULL DEMO — All Agent Scenarios
 
 ```bash
-# 从任一 json-out 提取 explorerUrl
-cat /tmp/demo-security-scan.json | jq -r '.explorerUrl'
+cd packages/agent
+bun run --env-file ../../.env src/index.ts all
 ```
 
-复制输出的 URL，在浏览器中打开。
+Expected output (~50s total, 8 transactions):
+```
+Demo 1: Paid Swap          → ✅ status 200, real BGW quote data
+Demo 2: Limit Order (×3)   → ✅ 3 price checks, each $0.01
+Demo 3: Cross-chain Bridge  → ✅ status 200, real BGW bridge quote
+Demo 4: Security + Signal   → ✅ Risk Score: 100/100 — SAFE, Signal: bearish
 
-预期：Stellar Expert 页面显示：
-- Transaction 状态: `successful`
-- Source Account: 与 Agent 的 `payerIdentity` 一致
-- Operations: Payment 操作
-
-### 5.2 通过 Horizon API 验证
-
-```bash
-TX_HASH=$(cat /tmp/demo-security-scan.json | jq -r '.settlementTxHash')
-curl -sk http://localhost:8899/horizon/transactions/$TX_HASH | jq '{hash, successful, source_account, created_at}'
+  ✅ All demos complete!
+  💰 Total spent: $0.1700
 ```
 
-预期输出：
-```json
-{
-  "hash": "3dbf35edd...",
-  "successful": true,
-  "source_account": "G...",
-  "created_at": "2026-..."
-}
-```
+**Switch to browser** — Dashboard should show 8+ transactions in the Transaction Feed, all with:
+- `x402-stellar` rail badge
+- Clickable Explorer link icon
+- `verificationStatus: confirmed`
 
 ---
 
-## 6. Dashboard 实时验证
+## 5. OPERATOR DEMO — Dashboard Interactive Path
 
-回到浏览器 **http://localhost:3001/**
+> These endpoints use the DemoPanel for visual demonstration, marked `@demo-only`.
+
+### 5.1 Security Scan (simulate mode)
+
+In Dashboard → Demo Panel:
+1. Select "Security Scan" scenario
+2. Mode: "simulate"
+3. Click "▶ Run Security Scan"
+4. Observe: flow animation → 402 paywall step → x402 payment step → result card
+
+### 5.2 Swap (real mode — actual x402 payment)
+
+1. Select "Swap Aggregation" scenario
+2. Mode: "real"
+3. Click "▶ Run Swap Aggregation"
+4. Observe: flow animation + **Settlement Evidence** card with:
+   - Real Stellar tx hash
+   - Explorer link (clickable)
+   - Payer identity
+
+### 5.3 Alpha Scanner (visual showcase)
+
+1. Select "🔥 Alpha Scanner" scenario
+2. Mode: "simulate"
+3. Click "▶ Run Alpha Scanner"
+4. Show the rich result card: multiple tokens, risk scores, signals
+
+---
+
+## 6. Dashboard Tour (~30s)
 
 ### 6.1 Transaction Feed
-
-- 所有上述交易应出现在右侧的 Transaction Feed 中
-- 每笔交易显示：service 名称、金额、`stellar` rail 标签、时间
-- 有 Stellar Explorer 链接图标（点击可跳转）
+- Right panel shows all transactions with `x402-stellar` rail badges
+- Each has a clickable Stellar Explorer link icon
 
 ### 6.2 Wallet View — Dual Wallet Model
+- **Stellar Payer**: `G...` address + USDC balance + `stellar:testnet`
+- **EVM Executor**: `0x...` address + BGW role
 
-- **Stellar Payer** 卡片：显示 G... 地址 + testnet 标签 + XLM 余额
-- **EVM Executor** 卡片：显示 BGW 标签
+### 6.3 Budget Overview
+- Daily spend tracking (should show $0.17+ spent)
+- Guard Rails status
 
-### 6.3 Demo Panel 交互
-
-在 Dashboard 页面的 Demo Panel 中：
-
-1. 选择 "Security Scan" 场景
-2. 选择模式 "simulate"
-3. 点击 "Run Demo"
-4. 观察流程动画 + 结果卡片
-
-重复尝试其他场景（Swap、Bridge 等）。
-
-### 6.4 Revenue Analytics
-
-```bash
-curl -s http://localhost:3001/api/dashboard/spending | jq '{totalSpent: .totalSpent, count: (.transactions | length)}'
-```
+### 6.4 Server Revenue
+- Revenue by endpoint breakdown (swap $0.03, bridge $0.08, etc.)
 
 ---
 
-## 7. 验证脚本（全自动 L0-L6）
-
-回到项目根目录执行完整验证：
+## 7. Automated Verification (L0-L6)
 
 ```bash
-cd ~/Documents/Work/007-opensource-pr/bgw-tempo-hackathon
+cd bgw-tempo-hackathon
 bash scripts/verify.sh
 ```
 
-预期输出（6 个 ✅）：
+Expected: All gates pass:
 ```
-[L0] ✅ Build passed
-[L1] ✅ Typecheck passed
-[L2] ✅ Health check passed
-[L3] ✅ 402 challenge passed
-[L4] ✅ Autonomous paid flow passed
-[L5] ✅ Stellar TX verified
-[L6] ✅ Dashboard verified
+=== L0: Build === PASS
+=== L1: Type Check === PASS
+=== L2: Health Check === rail=x402-stellar PASS
+=== L3: 402 Challenge === PAYMENT-REQUIRED header PASS
+=== L4: Autonomous Paid Flow === PASS
+=== L5: Stellar Tx Hash === Horizon verified PASS
+=== L6: Dashboard Transaction Row === PASS
+=== ALL CHECKS PASSED ===
 ```
 
-> 注意：L4-L6 需要 Server 和 Soroban Proxy 处于运行状态。
+---
+
+## 8. Video Recording Guide
+
+### Screen Layout
+- Left: Terminal (font 16pt+, dark background)
+- Right: Browser (Dashboard at http://localhost:3001/, zoom 125%)
+
+### Recording Timeline (~2:30)
+
+| Time | Content | Source |
+|------|---------|--------|
+| 0:00-0:15 | Opening: problem statement + x402 solution | README title / architecture |
+| 0:15-0:45 | **Formal Proof**: Agent autonomous payment (--once) | Section 3.1 |
+| 0:45-1:05 | **Formal Proof**: On-chain verification (Horizon + Explorer) | Section 3.2-3.4 |
+| 1:05-1:45 | **Full Demo**: All 4 scenarios running autonomously | Section 4 |
+| 1:45-2:00 | **Dashboard**: DemoPanel real mode with settlement evidence | Section 5.2 |
+| 2:00-2:20 | **Dashboard Tour**: TX feed, wallets, revenue, guard rails | Section 6 |
+| 2:20-2:30 | Tech summary + close | x402 + Stellar + BGW |
+
+### Narration Key Points
+
+- **402**: "All paid endpoints return HTTP 402 with a PAYMENT-REQUIRED header — the x402 protocol standard"
+- **x402**: "The agent automatically signs a Soroban authorization, the Facilitator settles USDC on Stellar"
+- **On-chain**: "Every payment is a real Stellar testnet USDC transaction, verifiable on Horizon"
+- **Dual wallet**: "Stellar key pays for data access, EVM key executes DeFi trades — identities never cross"
+- **Guard Rails**: "The agent has $50/day spending limits, per-transaction caps, and emergency freeze"
 
 ---
 
-## 8. 视频录制指南
+## 9. Post-Recording
 
-### 8.1 录制工具
-
-- macOS: QuickTime Player → File → New Screen Recording
-- 或使用 OBS Studio / Loom
-
-### 8.2 屏幕布局
-
-- 左侧：终端（字体 16pt+，深色背景）
-- 右侧：浏览器（Dashboard，缩放 125%）
-
-### 8.3 录制顺序（目标 2-3 分钟）
-
-| 时间段 | 内容 | 操作 |
-|--------|------|------|
-| 0:00-0:15 | 开场介绍 | 展示 README 标题 + 架构图 |
-| 0:15-0:35 | 402 Challenge | 执行步骤 3.1，展示 402 响应 |
-| 0:35-1:15 | Agent 自主支付 | 执行步骤 4.1（security-scan），展示完整支付流程 |
-| 1:15-1:45 | 链上验证 | 执行步骤 5.1，打开 Stellar Expert 展示交易 |
-| 1:45-2:15 | Dashboard | 展示步骤 6 的全部面板 |
-| 2:15-2:30 | 多端点演示 | 快速执行步骤 4.2（swap），展示第二笔支付 |
-| 2:30-2:45 | 收尾 | Dashboard 显示多笔交易，说明技术栈 |
-
-### 8.4 旁白要点
-
-- **402**: "所有付费端点在没有支付凭证时返回 HTTP 402，这是 MPP 协议的核心机制"
-- **Agent**: "Agent 自动检测 402，通过 Stellar 网络完成微支付，然后重新发起请求"
-- **链上**: "每笔支付都是真实的 Stellar testnet 交易，可以在 Stellar Expert 上验证"
-- **Dashboard**: "实时监控面板展示双钱包模型 — Stellar 用于支付，EVM 用于 DeFi 执行"
+1. Upload video to YouTube (Unlisted) or Loom
+2. Copy video link
+3. Update `stellar-features.json`: set `video-demo` passes to `true`
+4. Submit to DoraHacks BUIDL platform
 
 ---
 
-## 9. 录制完成后
+## Troubleshooting
 
-1. 上传视频到 YouTube（Unlisted）或 Loom
-2. 复制视频链接
-3. 编辑 `docs/DORAHACKS-SUBMISSION.md`，将 `[TODO: VIDEO_URL]` 替换为实际链接
-4. 编辑 `stellar-features.json`，将 `video-demo` 的 `passes` 改为 `true`
-5. 提交到 DoraHacks BUIDL 平台
-
----
-
-## 故障排查
-
-| 问题 | 解决方案 |
-|------|---------|
-| `curl: connection refused` | 确认 Server 在终端 B 中运行 |
-| Dashboard 白屏 | 确认访问的是 `http://localhost:3001/`（注意端口 3001，不是 3000） |
-| `unknown certificate verification error` | 确认 Soroban 代理在终端 A 中运行 |
-| `Account not found` | 运行 `bash scripts/setup-stellar.sh` 重新创建并充值账户 |
-| Agent 报 `guard rails` 错误 | 检查 `.env` 中 `STELLAR_AGENT_SECRET` 是否正确 |
-| L4 超时 | 增加 `verify.sh` 中 alarm 超时值，或确认网络通畅 |
+| Issue | Solution |
+|-------|---------|
+| `connection refused` on port 3001 | Run `bash scripts/start.sh` first |
+| Dashboard blank page | Confirm URL is `http://localhost:3001/` (port 3001) |
+| `unable to verify the first certificate` | TLS proxy not running — use `bash scripts/start.sh` |
+| `Failed to create payment payload: ECONNREFUSED` | Soroban proxy not running — use `bash scripts/start.sh` |
+| `Failed to initialize: no supported payment kinds` | Facilitator proxy not running — use `bash scripts/start.sh` |
+| `Account not found` | Run `bash scripts/setup-stellar.sh` + update `.env` |
+| Agent guard rails error | Check `.env` has correct `STELLAR_AGENT_SECRET` |
+| All responses `status 402: {}` | Start services via `bash scripts/start.sh`, not manually |
+| Dashboard shows 0 transactions | Run agent first: `bash scripts/start.sh --agent` |
