@@ -40,7 +40,7 @@ function extractSettlementEvidence(res: Response): { txHash?: string; explorerUr
     const txHash = parsed.txHash || parsed.transaction?.hash || parsed.transaction
     return {
       txHash,
-      explorerUrl: txHash ? `${HORIZON_URL}/transactions/${txHash}` : undefined,
+      explorerUrl: txHash ? `https://stellar.expert/explorer/testnet/tx/${txHash}` : undefined,
       payer: parsed.payer || parsed.from,
     }
   } catch { return {} }

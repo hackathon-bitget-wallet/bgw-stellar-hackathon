@@ -167,30 +167,30 @@ Demo 4: Security + Signal   → ✅ Risk Score: 100/100 — SAFE, Signal: bearis
 
 > These endpoints use the DemoPanel for visual demonstration, marked `@demo-only`.
 
-### 5.1 Security Scan (simulate mode)
+### 5.1 Security Scan (real mode — actual x402 payment)
 
 In Dashboard → Demo Panel:
 1. Select "Security Scan" scenario
-2. Mode: "simulate"
+2. Mode: **"real"**
 3. Click "▶ Run Security Scan"
-4. Observe: flow animation → 402 paywall step → x402 payment step → result card
+4. Observe: flow animation → 402 paywall → x402 payment → result card + **Settlement Evidence** (tx hash + Explorer link)
 
-### 5.2 Swap (real mode — actual x402 payment)
+### 5.2 Swap (real mode)
 
 1. Select "Swap Aggregation" scenario
-2. Mode: "real"
+2. Mode: **"real"**
 3. Click "▶ Run Swap Aggregation"
 4. Observe: flow animation + **Settlement Evidence** card with:
    - Real Stellar tx hash
    - Explorer link (clickable)
    - Payer identity
 
-### 5.3 Alpha Scanner (visual showcase)
+### 5.3 Alpha Scanner (real mode)
 
 1. Select "🔥 Alpha Scanner" scenario
-2. Mode: "simulate"
+2. Mode: **"real"**
 3. Click "▶ Run Alpha Scanner"
-4. Show the rich result card: multiple tokens, risk scores, signals
+4. Show the rich result card: multiple tokens, risk scores, signals + Settlement Evidence
 
 ---
 
