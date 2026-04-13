@@ -3,9 +3,19 @@ dist/
 .env
 *.log
 .DS_Store
+*.lockb
 bun.lock
+bunfig.toml
 *.tsbuildinfo
 verification-evidence/
 audit-log.ndjson
-!packages/dashboard/dist/
-!packages/dashboard/dist/**
+
+# AI tool configs
+.agents/
+.claude/
+skills/
+skills-lock.json
+.impeccable.md
+AGENTS.md
+harness-progress.json
+stellar-features.json
