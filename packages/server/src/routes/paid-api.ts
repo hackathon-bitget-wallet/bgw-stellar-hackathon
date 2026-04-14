@@ -9,6 +9,7 @@ import { Hono } from 'hono'
 import type { RoutesConfig } from '@x402/core/server'
 import type { Network } from '@x402/core/types'
 import { bgw, verifyBgwOutput } from '../bgw-client'
+import { signBgwOrder, getEvmAccount } from '../evm-signer'
 
 const paidApi = new Hono()
 
@@ -55,16 +56,16 @@ paidApi.post('/api/paid/swap', async (c) => {
       amount, address, mode = 'simulate', slippage, market, protocol,
     } = body
 
-    const walletAddr = address || process.env.DEMO_WALLET || '0x6Ca49e3b4085B865004606F5036317C8EA2d33e3'
+    const walletAddr = address || getEvmAccount().address
     const swapParams = {
       fromAddress: walletAddr,
-      fromChain: fromChain || 'bnb',
-      fromSymbol: fromSymbol || 'USDT',
-      fromContract: fromToken || '0x55d398326f99059fF775485246999027B3197955',
-      fromAmount: amount || '10',
-      toChain: toChain || 'bnb',
-      toSymbol: toSymbol || 'USDC',
-      toContract: toToken || '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
+      fromChain: fromChain || 'base',
+      fromSymbol: fromSymbol || 'USDC',
+      fromContract: fromToken || '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      fromAmount: amount || '0.1',
+      toChain: toChain || 'base',
+      toSymbol: toSymbol || 'USDT',
+      toContract: toToken || '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
     }
 
     const quote = await bgw.swapQuote(swapParams)
@@ -77,7 +78,7 @@ paidApi.post('/api/paid/swap', async (c) => {
       return c.json({
         mode: 'simulate',
         status: 'quoted',
-        note: 'Simulated — quote is real, execution is not. Switch to mode:"real" for full BGW execution.',
+        note: 'Simulated — quote is real, execution is not. Switch to mode:"execute" for real on-chain swap.',
         quote: quote?.data || quote,
       })
     }
@@ -88,7 +89,8 @@ paidApi.post('/api/paid/swap', async (c) => {
       toAddress: walletAddr,
       market: market || firstQuote?.market?.id || '',
       protocol: protocol || firstQuote?.market?.protocol || '',
-      slippage: slippage || '0.01',
+      slippage: slippage || firstQuote?.slippageInfo?.recommendSlippage || '0.01',
+      features: ['user_gas'],
     })
     const confirmCheck = verifyBgwOutput(confirmResult, ['data.orderId'])
     if (!confirmCheck.valid) {
@@ -100,68 +102,39 @@ paidApi.post('/api/paid/swap', async (c) => {
       return c.json({ mode, status: 'confirm_failed', error: 'Failed to get orderId from BGW confirm', confirmResult }, 400)
     }
 
+    if (mode === 'real') {
+      return c.json({
+        mode: 'real', status: 'confirmed',
+        note: 'Quote confirmed. Use mode:"execute" to sign and submit.',
+        orderId, confirmResult: confirmResult?.data,
+      })
+    }
+
+    // mode === 'execute': full lifecycle — makeOrder → sign → send
     const orderResult = await bgw.swapMakeOrder({
       ...swapParams,
       orderId,
       fromAddress: walletAddr,
       toAddress: walletAddr,
-      slippage: slippage || '0.01',
+      slippage: slippage || firstQuote?.slippageInfo?.recommendSlippage || '0.01',
     })
     const orderCheck = verifyBgwOutput(orderResult)
     if (!orderCheck.valid) {
       return c.json({ error: 'BGW order failed', details: orderCheck.errors }, 502)
     }
 
-    if (mode === 'real') {
-      return c.json({
-        mode: 'real',
-        status: 'ready_to_sign',
-        note: 'Real BGW order created. Transaction ready for signing.',
-        orderId,
-        quote: firstQuote,
-        confirmResult: confirmResult?.data,
-        unsignedTx: orderResult?.data,
-      })
+    const signedTxs = await signBgwOrder(orderResult?.data, swapParams.fromChain)
+
+    const sendResult = await bgw.swapSend({ orderId, txs: signedTxs })
+    const sendCheck = verifyBgwOutput(sendResult)
+    if (!sendCheck.valid) {
+      return c.json({ error: 'BGW send failed', details: sendCheck.errors }, 502)
     }
-
-    const privateKey = process.env.EVM_EXECUTOR_PRIVATE_KEY
-    if (!privateKey) {
-      return c.json({ mode: 'execute', status: 'no_key', error: 'EVM_EXECUTOR_PRIVATE_KEY not set.', orderId, unsignedTx: orderResult?.data }, 400)
-    }
-
-    const { createWalletClient, http: viemHttp } = await import('viem')
-    const { privateKeyToAccount } = await import('viem/accounts')
-    const { bsc, mainnet, base: baseChain } = await import('viem/chains')
-
-    const chainMap: Record<string, any> = { bnb: bsc, eth: mainnet, base: baseChain }
-    const chain = chainMap[swapParams.fromChain] || bsc
-    const acct = privateKeyToAccount(privateKey as `0x${string}`)
-    const client = createWalletClient({ account: acct, chain, transport: viemHttp() })
-
-    const txData = orderResult?.data
-    if (!txData?.to) {
-      return c.json({ mode: 'execute', status: 'no_tx', error: 'No transaction data from makeOrder' }, 400)
-    }
-
-    const signedTx = await client.signTransaction({
-      chain,
-      to: txData.to as `0x${string}`,
-      data: txData.data as `0x${string}`,
-      value: BigInt(txData.value || '0'),
-      gas: BigInt(txData.gasLimit || txData.gas || '500000'),
-      ...(txData.gasPrice ? { gasPrice: BigInt(txData.gasPrice) } : {}),
-    })
-
-    const sendResult = await bgw.swapSend({
-      orderId,
-      fromChain: swapParams.fromChain,
-      rawTransaction: signedTx,
-    })
 
     return c.json({
       mode: 'execute',
       status: 'submitted',
-      note: 'Real transaction submitted via BGW!',
+      note: 'Real swap transaction signed and submitted via BGW!',
       orderId,
       txHash: sendResult?.data?.hash || sendResult?.data?.txHash,
       sendResult: sendResult?.data,
@@ -175,19 +148,24 @@ paidApi.post('/api/paid/swap', async (c) => {
 paidApi.post('/api/paid/bridge', async (c) => {
   try {
     const body = await c.req.json()
-    const { fromChain, fromToken, toChain, toToken, amount, address, mode = 'simulate' } = body
+    const {
+      fromChain, fromToken, fromSymbol, toChain, toToken, toSymbol,
+      amount, address, mode = 'simulate', slippage, market, protocol,
+    } = body
 
-    const walletAddr = address || process.env.DEMO_WALLET || '0x6Ca49e3b4085B865004606F5036317C8EA2d33e3'
-    const quote = await bgw.swapQuote({
+    const walletAddr = address || getEvmAccount().address
+    const bridgeParams = {
       fromAddress: walletAddr,
       fromChain: fromChain || 'base',
-      fromSymbol: 'USDC',
+      fromSymbol: fromSymbol || 'USDC',
       fromContract: fromToken || '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
       fromAmount: amount || '10',
       toChain: toChain || 'bnb',
-      toSymbol: 'USDT',
-      toContract: toToken || '0x55d398326f99059fF775485246999027B3197955',
-    })
+      toSymbol: toSymbol || 'USDC',
+      toContract: toToken || '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
+    }
+
+    const quote = await bgw.swapQuote(bridgeParams)
     const bridgeQuoteCheck = verifyBgwOutput(quote)
     if (!bridgeQuoteCheck.valid) {
       return c.json({ error: 'BGW bridge quote failed', details: bridgeQuoteCheck.errors }, 502)
@@ -196,10 +174,10 @@ paidApi.post('/api/paid/bridge', async (c) => {
     if (mode === 'simulate') {
       return c.json({
         mode: 'simulate', status: 'quoted',
-        note: 'Simulated bridge — quote is real, execution is not.',
+        note: 'Simulated bridge — quote is real, execution is not. Switch to mode:"execute" for real cross-chain bridge.',
         quote: quote?.data || quote, gasless: true,
         bridgeDetails: {
-          sourceChain: fromChain || 'base', destChain: toChain || 'bnb',
+          sourceChain: bridgeParams.fromChain, destChain: bridgeParams.toChain,
           estimatedTime: '~2min', gasOnSource: '0 (gasless)',
         },
       })
@@ -207,15 +185,12 @@ paidApi.post('/api/paid/bridge', async (c) => {
 
     const firstQuote = quote?.data?.quoteResults?.[0]
     const confirmResult = await bgw.swapConfirm({
-      fromAddress: walletAddr,
-      fromChain: fromChain || 'base', fromSymbol: 'USDC',
-      fromContract: fromToken || '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-      fromAmount: amount || '10',
-      toChain: toChain || 'bnb', toSymbol: 'USDT',
-      toContract: toToken || '0x55d398326f99059fF775485246999027B3197955',
+      ...bridgeParams,
       toAddress: walletAddr,
-      market: firstQuote?.market?.id || '',
-      protocol: firstQuote?.market?.protocol || '',
+      market: market || firstQuote?.market?.id || '',
+      protocol: protocol || firstQuote?.market?.protocol || '',
+      slippage: slippage || firstQuote?.slippageInfo?.recommendSlippage || '0.01',
+      features: ['user_gas'],
     })
     const bridgeConfirmCheck = verifyBgwOutput(confirmResult, ['data.orderId'])
     if (!bridgeConfirmCheck.valid) {
@@ -227,24 +202,46 @@ paidApi.post('/api/paid/bridge', async (c) => {
       return c.json({ mode, status: 'confirm_failed', confirmResult }, 400)
     }
 
+    if (mode === 'real') {
+      return c.json({
+        mode: 'real', status: 'confirmed',
+        note: 'Bridge quote confirmed. Use mode:"execute" to sign and submit.',
+        orderId, confirmResult: confirmResult?.data,
+      })
+    }
+
+    // mode === 'execute': full lifecycle — makeOrder → sign → send
     const orderResult = await bgw.swapMakeOrder({
-      orderId, fromAddress: walletAddr,
-      fromChain: fromChain || 'base', fromSymbol: 'USDC',
-      fromContract: fromToken || '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-      fromAmount: amount || '10',
-      toChain: toChain || 'bnb', toSymbol: 'USDT',
-      toContract: toToken || '0x55d398326f99059fF775485246999027B3197955',
+      ...bridgeParams,
+      orderId,
+      fromAddress: walletAddr,
       toAddress: walletAddr,
+      slippage: slippage || firstQuote?.slippageInfo?.recommendSlippage || '0.01',
     })
     const bridgeOrderCheck = verifyBgwOutput(orderResult)
     if (!bridgeOrderCheck.valid) {
       return c.json({ error: 'BGW bridge order failed', details: bridgeOrderCheck.errors }, 502)
     }
 
+    const signedTxs = await signBgwOrder(orderResult?.data, bridgeParams.fromChain)
+
+    const sendResult = await bgw.swapSend({ orderId, txs: signedTxs })
+    const sendCheck = verifyBgwOutput(sendResult)
+    if (!sendCheck.valid) {
+      return c.json({ error: 'BGW bridge send failed', details: sendCheck.errors }, 502)
+    }
+
     return c.json({
-      mode: 'real', status: 'ready_to_sign',
-      note: 'Real cross-chain order created. Transaction ready for signing.',
-      orderId, confirmResult: confirmResult?.data, unsignedTx: orderResult?.data,
+      mode: 'execute',
+      status: 'submitted',
+      note: 'Real cross-chain bridge signed and submitted via BGW!',
+      orderId,
+      txHash: sendResult?.data?.hash || sendResult?.data?.txHash,
+      sendResult: sendResult?.data,
+      bridgeDetails: {
+        sourceChain: bridgeParams.fromChain, destChain: bridgeParams.toChain,
+        estimatedTime: '~2min',
+      },
     })
   } catch (e: any) {
     return c.json({ error: e.message }, 500)

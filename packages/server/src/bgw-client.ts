@@ -221,14 +221,13 @@ export const bgw = {
       tab_type: 'swap',
     }),
 
-  /** Swap Send — 提交已签名交易 */
+  /** Swap Send — 提交已签名交易 (txs[] 格式，每个 tx 需填充 sig 字段) */
   swapSend: (params: {
-    orderId: string; fromChain: string; rawTransaction: string;
+    orderId: string; txs: any[];
   }) =>
     bgwPost('/swap-go/swapx/send', {
       orderId: params.orderId,
-      fromChain: params.fromChain,
-      rawTransaction: params.rawTransaction,
+      txs: params.txs,
     }),
 
   /** 查询订单状态 */

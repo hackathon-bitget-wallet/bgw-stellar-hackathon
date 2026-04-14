@@ -9,7 +9,7 @@
  * paymentAdapter.fetch() wraps x402HTTPClient for automatic 402→sign→settle→200.
  */
 
-import { privateKeyToAccount } from 'viem/accounts'
+import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts'
 import { createStellarClientAdapter } from './adapters/stellar-client'
 import type { ClientPaymentAdapter } from '@bgw-demo/shared/types/payment'
 import { GuardRailsEngine } from './guard-rails'
@@ -30,14 +30,20 @@ const paymentAdapter: ClientPaymentAdapter = createStellarClientAdapter({
 console.log(`🔑 Stellar payer: ${paymentAdapter.getPayerIdentity()}`)
 
 // --- Wallet 2: EVM executor (BGW operations) ---
-const EVM_EXECUTOR_PRIVATE_KEY = process.env.EVM_EXECUTOR_PRIVATE_KEY as `0x${string}` | undefined
 let evmAddress: string | undefined
-if (EVM_EXECUTOR_PRIVATE_KEY) {
-  const evmExecutor = privateKeyToAccount(EVM_EXECUTOR_PRIVATE_KEY)
-  evmAddress = evmExecutor.address
-  console.log(`🔑 EVM executor: ${evmAddress}`)
+const mnemonic = process.env.MNEMONIC?.trim()
+if (mnemonic) {
+  const evmAccount = mnemonicToAccount(mnemonic)
+  evmAddress = evmAccount.address
+  console.log(`🔑 EVM executor: ${evmAddress} (from mnemonic)`)
 } else {
-  console.log(`⚠️  EVM_EXECUTOR_PRIVATE_KEY not set — BGW execution disabled`)
+  const pk = process.env.EVM_EXECUTOR_PRIVATE_KEY as `0x${string}` | undefined
+  if (pk) {
+    evmAddress = privateKeyToAccount(pk).address
+    console.log(`🔑 EVM executor: ${evmAddress}`)
+  } else {
+    console.log(`⚠️  No MNEMONIC or EVM_EXECUTOR_PRIVATE_KEY — BGW execution disabled`)
+  }
 }
 
 const guardRails = new GuardRailsEngine({
@@ -65,10 +71,10 @@ function logResult(data: any) {
 }
 
 async function demoSwap() {
-  logSection('Demo 1: Paid Swap (x402 402 Flow)')
+  logSection('Demo 1: Real Swap — Base USDC → USDT (x402 + BGW)')
 
   logStep('🆓', 'Step 1 — Free price query (no payment needed)')
-  const priceRes = await fetch(`${SERVER}/api/free/token-price?chain=bnb`)
+  const priceRes = await fetch(`${SERVER}/api/free/token-price?chain=base`)
   const price = await priceRes.json()
   logStep('📊', `Price: ${price.symbol} = $${price.price}`)
 
@@ -77,20 +83,29 @@ async function demoSwap() {
   if (!check.allowed) { logStep('❌', `Blocked: ${check.reason}`); return }
   logStep('✅', 'APPROVED')
 
-  logStep('💰', 'Step 3 — Calling paid swap (x402 auto-handles 402 → Stellar payment → retry)')
+  logStep('💰', 'Step 3 — Real swap: 0.1 USDC → USDT on Base (x402 payment → BGW execute)')
   const swapRes = await paymentAdapter.fetch(`${SERVER}/api/paid/swap`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fromChain: 'bnb', fromToken: '0x55d398326f99059fF775485246999027B3197955',
-      fromSymbol: 'USDT', toChain: 'bnb', toToken: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
-      toSymbol: 'USDC', amount: '10', address: evmAddress,
+      fromChain: 'base',
+      fromToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      fromSymbol: 'USDC',
+      toChain: 'base',
+      toToken: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+      toSymbol: 'USDT',
+      amount: '0.1',
+      address: evmAddress,
+      mode: 'execute',
     }),
   })
 
   const swapData = await swapRes.json()
   logStep('✅', `Swap result (status ${swapRes.status}):`)
   logResult(swapData)
+  if ((swapData as any).txHash) {
+    logStep('🔗', `BaseScan: https://basescan.org/tx/${(swapData as any).txHash}`)
+  }
   guardRails.recordSpending(0.03, '/api/paid/swap')
   logStep('📊', `Today spent: $${guardRails.getTodaySpent().toFixed(4)}`)
 }
@@ -121,22 +136,35 @@ async function demoLimitOrder() {
 }
 
 async function demoBridge() {
-  logSection('Demo 3: Gasless Cross-chain Bridge (x402 $0.08)')
+  logSection('Demo 3: Real Cross-chain Bridge — Base USDC → BNB USDC (x402 + BGW)')
 
   logStep('🛡️', 'Guard Rails check: $0.08')
   const check = guardRails.check(0.08, `${SERVER}/api/paid/bridge`)
   if (!check.allowed) { logStep('❌', `Blocked: ${check.reason}`); return }
   logStep('✅', 'APPROVED')
 
-  logStep('🌉', 'Bridging Base USDC → BNB USDT (gasless)...')
+  logStep('🌉', 'Real bridge: $10 USDC Base → BNB (x402 payment → BGW execute)...')
   const res = await paymentAdapter.fetch(`${SERVER}/api/paid/bridge`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fromChain: 'base', toChain: 'bnb', amount: '10', address: evmAddress }),
+    body: JSON.stringify({
+      fromChain: 'base',
+      fromToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      fromSymbol: 'USDC',
+      toChain: 'bnb',
+      toToken: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
+      toSymbol: 'USDC',
+      amount: '10',
+      address: evmAddress,
+      mode: 'execute',
+    }),
   })
   const data = await res.json()
   logStep('✅', `Bridge result (status ${res.status}):`)
   logResult(data)
+  if ((data as any).txHash) {
+    logStep('🔗', `BaseScan: https://basescan.org/tx/${(data as any).txHash}`)
+  }
   guardRails.recordSpending(0.08, '/api/paid/bridge')
   logStep('📊', `Today spent: $${guardRails.getTodaySpent().toFixed(4)}`)
 }
